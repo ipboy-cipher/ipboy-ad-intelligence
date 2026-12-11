@@ -315,8 +315,36 @@ if not st.session_state.get("supabase_user"):
     st.stop()
 
 user = st.session_state["supabase_user"]
+try:
+    profile_rows = client.rpc("get_my_profile", {}).execute().data or []
+    current_profile = profile_rows[0] if profile_rows else {}
+except Exception:
+    current_profile = {}
+current_display_name = " ".join(
+    part for part in [
+        str(current_profile.get("first_name", "")).strip(),
+        str(current_profile.get("last_name", "")).strip(),
+    ] if part
+) or "Utilizador"
+
 with st.sidebar:
-    st.markdown(f"**Sessão:** {user.get('display_name') or 'Utilizador'}")
+    st.markdown(f"**Sessão:** {current_display_name}")
+    with st.expander("Editar o meu perfil"):
+        with st.form("edit_my_profile_form"):
+            profile_first = st.text_input("Primeiro nome", value=str(current_profile.get("first_name", "")), key="profile_first_name")
+            profile_last = st.text_input("Último nome", value=str(current_profile.get("last_name", "")), key="profile_last_name")
+            save_profile = st.form_submit_button("Guardar nome")
+        if save_profile:
+            try:
+                client.rpc(
+                    "update_my_profile",
+                    {"new_first_name": profile_first, "new_last_name": profile_last},
+                ).execute()
+                st.success("Nome atualizado.")
+                st.rerun()
+            except Exception as exc:
+                st.error("Não foi possível atualizar o nome.")
+                st.caption(str(exc))
     if st.button("Terminar sessão"):
         sign_out(client)
         for key in ["supabase_user","supabase_access_token","supabase_refresh_token","active_org_id"]:
