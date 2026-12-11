@@ -19,17 +19,23 @@ def _key_from_secrets() -> str | None:
         return os.getenv("OPENAI_API_KEY")
 
 
+def _metric(value: float, suffix: str = "") -> str:
+    if pd.isna(value) or not math.isfinite(float(value)):
+        return "indisponível"
+    return f"{value:,.2f}{suffix}"
+
+
 def _local_analysis(data: pd.DataFrame) -> str:
     metrics = summarize_metrics(data)
     alerts = performance_alerts(data)
     lines = [
         "### Resumo dos indicadores",
-        f"- **Investimento:** {metrics['spend']:,.2f} Kz",
+        f"- **Investimento:** {_metric(metrics['spend'], ' Kz')}",
         f"- **Cliques:** {metrics['clicks']:,.0f}",
-        f"- **CTR:** {'indisponível' if math.isnan(metrics['CTR']) else f\"{metrics['CTR']:.2f}%\"}",
-        f"- **CPC:** {'indisponível' if math.isnan(metrics['CPC']) else f\"{metrics['CPC']:.2f} Kz\"}",
-        f"- **CPA:** {'indisponível' if math.isnan(metrics['CPA']) else f\"{metrics['CPA']:.2f} Kz\"}",
-        f"- **ROAS:** {'indisponível' if math.isnan(metrics['ROAS']) else f\"{metrics['ROAS']:.2f}x\"}",
+        f"- **CTR:** {_metric(metrics['CTR'], '%')}",
+        f"- **CPC:** {_metric(metrics['CPC'], ' Kz')}",
+        f"- **CPA:** {_metric(metrics['CPA'], ' Kz')}",
+        f"- **ROAS:** {_metric(metrics['ROAS'], 'x')}",
         "",
         "### Alertas baseados em regras",
     ]
@@ -53,15 +59,28 @@ def generate_ai_analysis(data: pd.DataFrame, allow_external_ai: bool = False) ->
     if not allow_external_ai or not key:
         return {"provider": "rules", "text": _local_analysis(data)}
 
-    # Only aggregated campaign metrics are sent, never raw rows, emails, or user identifiers.
+    # Send aggregated campaign totals only, never raw rows, emails, or user identifiers.
     grouped = data.groupby("campaign", as_index=False).agg(
         spend=("spend", "sum"), impressions=("impressions", "sum"), clicks=("clicks", "sum"),
         conversions=("conversions", "sum"), revenue=("revenue", "sum"),
     )
-    for column, denominator in [("CPC", "clicks"), ("CPA", "conversions"), ("ROAS", "spend")]:
-        grouped[column] = grouped["spend"] / grouped[denominator].where(grouped[denominator] != 0)
+    grouped["CPC"] = grouped["spend"] / grouped["clicks"].where(grouped["clicks"] != 0)
+    grouped["CPA"] = grouped["spend"] / grouped["conversions"].where(grouped["conversions"] != 0)
+    grouped["ROAS"] = grouped["revenue"] / grouped["spend"].where(grouped["spend"] != 0)
     grouped["CTR"] = grouped["clicks"] / grouped["impressions"].where(grouped["impressions"] != 0) * 100
-    payload = grouped.replace({float("inf"): None, float("-inf"): None}).where(pd.notna(grouped), None).to_dict(orient="records")
+
+    payload = []
+    for record in grouped.to_dict(orient="records"):
+        clean = {}
+        for name, value in record.items():
+            if pd.isna(value) or (isinstance(value, (float, int)) and not math.isfinite(float(value))):
+                clean[name] = None
+            elif hasattr(value, "item"):
+                clean[name] = value.item()
+            else:
+                clean[name] = value
+        payload.append(clean)
+
     try:
         from openai import OpenAI
         response = OpenAI(api_key=key).responses.create(
@@ -77,12 +96,17 @@ def generate_ai_analysis(data: pd.DataFrame, allow_external_ai: bool = False) ->
                         "automáticas nem garantas resultados."
                     ),
                 },
-                {"role": "user", "content": "Analisa estes totais agregados por campanha e propõe experiências prudentes:\n" + json.dumps(payload, ensure_ascii=False)},
+                {
+                    "role": "user",
+                    "content": "Analisa estes totais agregados por campanha e propõe experiências prudentes:\n"
+                    + json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                },
             ],
         )
         return {"provider": "openai", "text": response.output_text}
     except Exception as exc:
         return {
             "provider": "rules",
-            "text": _local_analysis(data) + f"\n\n_A análise externa falhou; foi usado o modo local. Detalhe técnico: {type(exc).__name__}._",
+            "text": _local_analysis(data)
+            + f"\n\n_A análise externa falhou; foi usado o modo local. Detalhe técnico: {type(exc).__name__}._",
         }
