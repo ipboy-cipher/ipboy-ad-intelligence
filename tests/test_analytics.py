@@ -1,10 +1,12 @@
 import math
 
 import pandas as pd
+import pytest
 
 from src.metrics import summarize_metrics
 from src.analysis import performance_alerts
 from src.ai_analyst import generate_ai_analysis
+from src.validation import validate_data, normalize_columns
 
 
 def sample_data():
@@ -49,3 +51,51 @@ def test_ai_analyst_has_local_fallback():
     assert result["provider"] == "rules"
     assert "Resumo dos indicadores" in result["text"]
     assert "Experiências sugeridas" in result["text"]
+
+
+def test_validate_data_normalizes_angolan_column_names():
+    frame = sample_data().rename(columns={"date": "Data", "campaign": "Campanha", "spend": "Investimento"})
+    valid, errors = validate_data(frame)
+    assert not errors
+    assert valid is not None
+    assert list(valid.columns) == ["date", "campaign", "spend", "impressions", "clicks", "conversions", "revenue"]
+
+
+@pytest.mark.parametrize("bad_value", [-1, float("inf"), float("nan"), "abc"])
+def test_validate_data_rejects_invalid_numeric_values(bad_value):
+    frame = sample_data()
+    frame.loc[0, "spend"] = bad_value
+    valid, errors = validate_data(frame)
+    assert valid is None
+    assert errors
+
+
+@pytest.mark.parametrize("column", ["impressions", "clicks"])
+def test_validate_data_rejects_fractional_counts(column):
+    frame = sample_data()
+    frame.loc[0, column] = 1.5
+    valid, errors = validate_data(frame)
+    assert valid is None
+    assert any("inteiros" in error for error in errors)
+
+
+def test_validate_data_rejects_missing_campaign_names():
+    frame = sample_data()
+    frame.loc[0, "campaign"] = None
+    valid, errors = validate_data(frame)
+    assert valid is None
+    assert any("nome de campanha vazio" in error for error in errors)
+
+
+def test_validate_data_rejects_invalid_dates():
+    frame = sample_data()
+    frame.loc[0, "date"] = "not-a-date"
+    valid, errors = validate_data(frame)
+    assert valid is None
+    assert any("datas inválidas" in error for error in errors)
+
+
+def test_normalize_columns_does_not_mutate_input():
+    frame = pd.DataFrame({"Data": ["2026-11-01"]})
+    normalize_columns(frame)
+    assert list(frame.columns) == ["Data"]
