@@ -152,11 +152,10 @@ DROP POLICY IF EXISTS "owners and admins can add members" ON public.organization
 DROP POLICY IF EXISTS "owners and admins can update memberships" ON public.organization_members;
 DROP POLICY IF EXISTS "owners and admins can remove memberships" ON public.organization_members;
 
-REVOKE ALL ON TABLE public.organizations FROM anon;
-REVOKE ALL ON TABLE public.organization_members FROM anon;
-REVOKE ALL ON TABLE public.campaign_daily_metrics FROM anon;
-REVOKE INSERT, UPDATE, DELETE ON TABLE public.organization_members
-  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.organizations FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.organization_members FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.campaign_daily_metrics FROM PUBLIC, anon;
+GRANT SELECT ON TABLE public.organizations TO authenticated;
 GRANT SELECT ON TABLE public.organization_members TO authenticated;
 
 -- Organization creation must use create_organization_and_owner(), which
@@ -166,7 +165,7 @@ REVOKE UPDATE ON TABLE public.organizations FROM PUBLIC, anon, authenticated;
 GRANT UPDATE (name) ON TABLE public.organizations TO authenticated;
 
 -- Authenticated campaign access remains governed by the table's RLS policies.
-REVOKE ALL ON TABLE public.campaign_daily_metrics FROM anon;
+REVOKE ALL ON TABLE public.campaign_daily_metrics FROM PUBLIC, anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.campaign_daily_metrics TO authenticated;
 
 -- Functions used by RLS must not inherit a caller-controlled search_path.
