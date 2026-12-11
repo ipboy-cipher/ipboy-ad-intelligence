@@ -25,7 +25,7 @@ def test_aggregate_metrics_use_totals():
     assert metrics["clicks"] == 300
     assert math.isclose(metrics["CPC"], 500 / 300)
     assert math.isclose(metrics["CTR"], 7.5)
-    assert math.isclose(metrics["CPA"], 25)
+    assert math.isclose(metrics["CPA"], 500 / 30)
     assert math.isclose(metrics["ROAS"], 3)
 
 
