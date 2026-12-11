@@ -115,7 +115,7 @@ def test_save_campaign_rows_uses_atomic_rpc_and_explicit_org_scope():
 
     assert count == 2
     name, params = client.calls[0]
-    assert name == "import_campaign_metrics_atomic"
+    assert name == "import_campaign_metrics_idempotent"
     assert params["target_org"] == "org-a"
     assert params["target_source_filename"] == "report.csv"
     assert len(params["rows_payload"]) == 1
