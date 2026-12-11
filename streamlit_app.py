@@ -396,6 +396,175 @@ if st.session_state.get("active_org_id") in org_names:
 selected_org = st.selectbox("Espaço empresarial", list(org_names), index=default_index, format_func=lambda oid: org_names[oid])
 st.session_state["active_org_id"] = selected_org
 
+# Organization member management. Authorization is enforced again by the database RPCs.
+current_membership = next(
+    (row for row in memberships if str(row.get("organization_id")) == str(selected_org)),
+    None,
+)
+current_role = str(current_membership.get("role", "")) if current_membership else ""
+
+with st.expander("👥 Gestão de membros", expanded=False):
+    st.caption(f"Organização: {org_names[selected_org]}")
+    if current_role not in {"owner", "admin"}:
+        st.info("A gestão de membros está disponível apenas para proprietários e administradores.")
+    else:
+        try:
+            member_response = (
+                client.table("organization_members")
+                .select("user_id,role")
+                .eq("organization_id", str(selected_org))
+                .order("role")
+                .execute()
+            )
+            org_members = member_response.data or []
+        except Exception as exc:
+            org_members = []
+            st.error("Não foi possível carregar os membros autorizados desta organização.")
+            st.caption(str(exc))
+
+        if org_members:
+            members_view = pd.DataFrame(org_members).rename(
+                columns={"user_id": "ID do utilizador", "role": "Função"}
+            )
+            st.dataframe(members_view, use_container_width=True, hide_index=True)
+        else:
+            st.info("Não foram devolvidos membros. Confirma a política de leitura RLS desta organização.")
+
+        st.markdown("#### Adicionar membro")
+        st.caption(
+            "Por segurança, introduz o UUID do utilizador já registado no Supabase. "
+            "Não uses o e-mail nem a palavra-passe neste campo. O utilizador tem de ter conta."
+        )
+        allowed_add_roles = ["analyst", "viewer"] if current_role == "admin" else [
+            "admin", "analyst", "viewer"
+        ]
+        with st.form(f"add_member_form_{selected_org}"):
+            target_user_add = st.text_input(
+                "UUID do utilizador",
+                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+                key=f"add_member_user_{selected_org}",
+            ).strip()
+            target_role_add = st.selectbox(
+                "Função inicial",
+                allowed_add_roles,
+                format_func=lambda value: {
+                    "admin": "Administrador",
+                    "analyst": "Analista",
+                    "viewer": "Visualizador",
+                }.get(value, value),
+                key=f"add_member_role_{selected_org}",
+            )
+            add_member_submit = st.form_submit_button("Adicionar membro", type="primary")
+        if add_member_submit:
+            import uuid
+            try:
+                normalized_user_id = str(uuid.UUID(target_user_add))
+                if normalized_user_id == str(user.get("id", "")):
+                    st.warning("A tua conta já está autenticada nesta sessão.")
+                else:
+                    client.rpc(
+                        "manage_org_member_add",
+                        {
+                            "target_org": str(selected_org),
+                            "target_user": normalized_user_id,
+                            "target_role": target_role_add,
+                        },
+                    ).execute()
+                    st.success("Membro adicionado com sucesso.")
+                    st.rerun()
+            except ValueError:
+                st.error("O UUID introduzido não é válido.")
+            except Exception as exc:
+                st.error("Não foi possível adicionar o membro. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                st.caption(str(exc))
+
+        st.markdown("#### Alterar função ou remover membro")
+        manageable_members = [
+            row for row in org_members
+            if (
+                current_role == "owner"
+                or (
+                    current_role == "admin"
+                    and row.get("role") in {"analyst", "viewer"}
+                )
+            )
+        ]
+        if not manageable_members:
+            st.info("Não existem membros que a tua função permita gerir.")
+        else:
+            member_labels = {
+                f"{row['user_id']} · {row['role']}": row for row in manageable_members
+            }
+            selected_member_label = st.selectbox(
+                "Membro",
+                list(member_labels.keys()),
+                key=f"manage_member_select_{selected_org}",
+            )
+            selected_member_row = member_labels[selected_member_label]
+            update_roles = (
+                ["admin", "analyst", "viewer"]
+                if current_role == "admin"
+                else ["owner", "admin", "analyst", "viewer"]
+            )
+            with st.form(f"update_member_form_{selected_org}"):
+                new_member_role = st.selectbox(
+                    "Nova função",
+                    update_roles,
+                    index=update_roles.index(selected_member_row["role"])
+                    if selected_member_row["role"] in update_roles else 0,
+                    format_func=lambda value: {
+                        "owner": "Proprietário",
+                        "admin": "Administrador",
+                        "analyst": "Analista",
+                        "viewer": "Visualizador",
+                    }.get(value, value),
+                    key=f"update_member_role_{selected_org}_{selected_member_row['user_id']}",
+                )
+                update_member_submit = st.form_submit_button("Guardar função")
+            if update_member_submit:
+                try:
+                    client.rpc(
+                        "manage_org_member_update",
+                        {
+                            "target_org": str(selected_org),
+                            "target_user": str(selected_member_row["user_id"]),
+                            "new_role": new_member_role,
+                        },
+                    ).execute()
+                    st.success("Função atualizada.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error("Não foi possível atualizar a função. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                    st.caption(str(exc))
+
+            confirm_remove = st.checkbox(
+                "Confirmo que pretendo remover o membro selecionado.",
+                key=f"confirm_remove_member_{selected_org}_{selected_member_row['user_id']}",
+            )
+            if st.button(
+                "Remover membro",
+                key=f"remove_member_{selected_org}_{selected_member_row['user_id']}",
+                disabled=not confirm_remove,
+            ):
+                try:
+                    client.rpc(
+                        "manage_org_member_remove",
+                        {
+                            "target_org": str(selected_org),
+                            "target_user": str(selected_member_row["user_id"]),
+                        },
+                    ).execute()
+                    st.success("Membro removido.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error("Não foi possível remover o membro. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                    st.caption(str(exc))
+
+        st.caption(
+            "As regras definitivas são aplicadas pelo Supabase. A interface não substitui as verificações "
+            "de autorização, a proteção do último proprietário nem as políticas RLS."
+        )
+
 with st.sidebar:
     st.header("Dados da empresa")
     uploaded = st.file_uploader("Importar CSV ou Excel", type=["csv","xlsx","xls"], key="org_upload")
