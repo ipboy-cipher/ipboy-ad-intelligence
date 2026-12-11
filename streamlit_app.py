@@ -502,11 +502,20 @@ with st.expander("👥 Membros e funções", expanded=False):
                     st.success("Membro adicionado com sucesso.")
                     st.rerun()
             except Exception as exc:
-                st.error(
-                    "Não foi possível adicionar o membro. Confirma se a conta já está "
-                    "registada e se tens permissão para atribuir essa função."
-                )
-                st.caption(str(exc))
+                error_text = str(exc).lower()
+                error_code = str(getattr(exc, "code", "") or "")
+                if (
+                    error_code == "23505"
+                    or "23505" in error_text
+                    or "already a member of this organization" in error_text
+                ):
+                    st.info("Esta pessoa já faz parte desta organização.")
+                else:
+                    st.error(
+                        "Não foi possível adicionar o membro. Verifica se a conta está "
+                        "registada e se tens permissão para atribuir essa função."
+                    )
+                    st.caption(str(exc))
 
         st.markdown("#### Alterar função ou remover membro")
         manageable_members = [
