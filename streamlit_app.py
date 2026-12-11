@@ -328,6 +328,35 @@ except Exception as exc:
     st.exception(exc)
     st.stop()
 
+# Recover a creator-owned organization whose owner membership insert previously failed.
+orphan_candidates = [
+    item for item in organizations
+    if str(item.get("created_by", "")) == str(user.get("id", ""))
+]
+if orphan_candidates:
+    with st.expander("Problemas de acesso ao espaço empresarial"):
+        st.write("Se um espaço foi criado antes de uma falha de permissões, podes reparar a associação do proprietário.")
+        recovery_org = st.selectbox(
+            "Espaço criado pela tua conta",
+            orphan_candidates,
+            format_func=lambda item: item["name"],
+            key="owner_recovery_org",
+        )
+        if st.button("Recuperar acesso de proprietário", type="primary"):
+            try:
+                recovered_id = client.rpc(
+                    "create_organization_and_owner",
+                    {"organization_name": recovery_org["name"]},
+                ).execute().data
+                if str(recovered_id) == str(recovery_org["id"]):
+                    st.success("A associação do proprietário foi confirmada.")
+                else:
+                    st.error("A função não devolveu o ID do espaço esperado. Não foi feita nenhuma alteração adicional pela aplicação.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Não foi possível recuperar o acesso: {exc}")
+                st.caption("Confirma que executaste a versão atualizada da migração SQL no Supabase.")
+
 if not organizations:
     st.subheader("Criar o primeiro espaço empresarial")
     st.write("Este espaço ficará associado à tua conta. Depois poderás convidar membros através da gestão de acessos que construiremos na próxima etapa.")
