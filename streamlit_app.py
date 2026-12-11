@@ -565,6 +565,29 @@ with st.sidebar:
         except Exception as exc:
             st.error(f"Não foi possível guardar os dados: {exc}")
 
+    with st.expander("Histórico de importações", expanded=False):
+        st.caption("Últimas 100 importações deste espaço empresarial.")
+        try:
+            history_response = client.rpc(
+                "get_campaign_import_history",
+                {"target_org": str(selected_org)},
+            ).execute()
+            history_rows = history_response.data or []
+            if history_rows:
+                history_frame = pd.DataFrame([
+                    {
+                        "Ficheiro": row.get("source_filename", ""),
+                        "Linhas importadas": row.get("rows_inserted", 0),
+                        "Data": pd.to_datetime(row.get("imported_at"), errors="coerce"),
+                    }
+                    for row in history_rows
+                ])
+                st.dataframe(history_frame, use_container_width=True, hide_index=True)
+            else:
+                st.info("Ainda não existem importações registadas.")
+        except Exception:
+            st.error("Não foi possível carregar o histórico. Confirma se a migração de histórico já foi aplicada no Supabase.")
+
 try:
     company_data = load_campaign_rows(client, selected_org)
 except Exception as exc:
