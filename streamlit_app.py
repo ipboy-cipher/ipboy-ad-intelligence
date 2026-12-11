@@ -8,6 +8,7 @@ import plotly.express as px
 import streamlit as st
 
 from src.analysis import performance_alerts
+from src.anomalies import build_smart_alerts, detect_anomalies
 from src.ai_analyst import generate_ai_analysis
 from src.auth import (
     configured_supabase,
@@ -123,8 +124,8 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
     c8.metric("ROAS", "—" if pd.isna(metrics["ROAS"]) else f'{metrics["ROAS"]:.2f}x')
     st.caption("CPC = investimento ÷ cliques · CTR = cliques ÷ impressões · CPA = investimento ÷ conversões · ROAS = receita atribuída ÷ investimento.")
 
-    tab_overview, tab_campaigns, tab_analyst, tab_export, tab_advanced, tab_goals = st.tabs(
-        ["Visão geral", "Campanhas", "Analista IA", "Relatórios", "Relatórios avançados", "Metas"]
+    tab_overview, tab_campaigns, tab_analyst, tab_export, tab_advanced, tab_goals, tab_alerts = st.tabs(
+        ["Visão geral", "Campanhas", "Analista IA", "Relatórios", "Relatórios avançados", "Metas", "Alertas inteligentes"]
     )
     with tab_overview:
         left, right = st.columns(2)
@@ -264,6 +265,32 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
                     st.dataframe(pd.DataFrame(progress_rows), use_container_width=True, hide_index=True)
             except Exception:
                 st.error("Não foi possível carregar as metas. Confirma se a migração da Fase 7 já foi aplicada no Supabase.")
+
+
+    with tab_alerts:
+        st.subheader("Alertas inteligentes e deteção de anomalias")
+        st.caption("Compara cada campanha com o seu próprio histórico diário. Os alertas são heurísticos e ajudam a priorizar investigação; não tomam ações automáticas.")
+        for alert in build_smart_alerts(filtered):
+            st.write(f"• {alert}")
+        anomalies = detect_anomalies(filtered)
+        if anomalies.empty:
+            st.info("Ainda não há anomalias robustas a apresentar. São necessárias pelo menos cinco observações diárias anteriores por campanha.")
+        else:
+            view = anomalies.copy()
+            view["date"] = pd.to_datetime(view["date"]).dt.date
+            view = view.rename(columns={
+                "date": "Data", "campaign": "Campanha", "metric": "Indicador",
+                "actual": "Valor atual", "baseline": "Mediana histórica",
+                "change_pct": "Variação (%)", "severity": "Severidade", "message": "Explicação"
+            })
+            st.dataframe(view, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Descarregar anomalias CSV",
+                view.to_csv(index=False).encode("utf-8-sig"),
+                file_name="ipboy_anomalias_campanhas.csv",
+                mime="text/csv",
+            )
+        st.caption("Antes de agir, confirma tracking, atrasos de atribuição, alterações de orçamento, sazonalidade e importações incompletas.")
 
 supabase_ready = configured_supabase()
 if not supabase_ready:
