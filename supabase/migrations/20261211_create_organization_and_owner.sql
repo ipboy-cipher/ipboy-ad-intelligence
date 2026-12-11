@@ -21,18 +21,13 @@ begin
     raise exception 'Organization name must contain 2 to 120 characters' using errcode = '22023';
   end if;
 
-  -- Recover a prior organization created by this same user if its owner membership
-  -- was not inserted because the previous two-step client flow failed.
+  -- Reuse an organization already created by this caller, including an orphan
+  -- whose membership insert failed. Never recover another user's organization.
   select o.id
     into organization_id
     from public.organizations o
    where o.created_by = caller_id
      and lower(o.name) = lower(normalized_name)
-     and not exists (
-       select 1 from public.organization_members m
-        where m.organization_id = o.id
-          and m.user_id = caller_id
-     )
    order by o.created_at desc
    limit 1
    for update;
