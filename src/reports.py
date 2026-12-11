@@ -78,4 +78,9 @@ body{font-family:Arial,sans-serif;color:#142033;margin:36px;line-height:1.45}h1{
 <table><thead><tr><th>Indicador</th><th>Anterior</th><th>Selecionado</th><th>Variação</th></tr></thead><tbody>{comparison}</tbody></table>
 <h2>Desempenho por campanha</h2><table><thead><tr><th>Campanha</th><th>Investimento (Kz)</th><th>Impressões</th><th>Cliques</th><th>Conversões</th><th>Receita (Kz)</th><th>ROAS</th></tr></thead><tbody>{campaigns}</tbody></table>
 <p class="note">Relatório gerado a partir dos dados importados. Variações não provam causalidade; ROAS não equivale a lucro. Confirma a moeda e a atribuição dos dados. Para PDF, usa Imprimir e Guardar como PDF no navegador.</p></body></html>"""
-    return template.format(org=escape(str(organization_name)),start=start.date(),end=end.date(),generated=pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),metrics=metric_rows,prev_start=comparison["previous_start"].date(),prev_end=comparison["previous_end"].date(),comparison="".join(compare_rows),campaigns="".join(campaign_rows))
+    return (template.replace("{org}", escape(str(organization_name)))
+        .replace("{start}", str(start.date())).replace("{end}", str(end.date()))
+        .replace("{generated}", pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"))
+        .replace("{metrics}", metric_rows).replace("{prev_start}", str(comparison["previous_start"].date()))
+        .replace("{prev_end}", str(comparison["previous_end"].date()))
+        .replace("{comparison}", "".join(compare_rows)).replace("{campaigns}", "".join(campaign_rows)))
