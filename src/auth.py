@@ -54,14 +54,16 @@ def get_organizations(client: Client) -> list[dict]:
     return result.data or []
 
 
-def create_organization(client: Client, user_id: str, name: str) -> None:
-    """Create an organization and register its authenticated creator as owner."""
-    normalized_name = name.strip()
+def create_organization(client: Client, user_id: str, name: str) -> str:
+    """Atomically create an organization and register its authenticated creator as owner.
 
+    The database RPC also repairs an orphan organization with the same name created
+    by this user during an earlier failed two-step attempt.
+    """
+    normalized_name = name.strip()
     if not 2 <= len(normalized_name) <= 120:
         raise ValueError("O nome da empresa deve ter entre 2 e 120 caracteres.")
 
-    # Use the authenticated Supabase session, never a user ID supplied by the UI alone.
     try:
         session = client.auth.get_session()
     except Exception as exc:
@@ -81,37 +83,26 @@ def create_organization(client: Client, user_id: str, name: str) -> None:
             "Termina a sessão e entra novamente."
         )
 
-    # Create the organization under the authenticated user's identity.
-    created = (
-        client.table("organizations")
-        .insert({
-            "name": normalized_name,
-            "created_by": authenticated_user_id,
-        })
-        .execute()
-    )
-    if not created.data:
-        raise RuntimeError(
-            "A base de dados não confirmou a criação da organização."
-        )
-
-    org_id = created.data[0]["id"]
-
-    # Register the creator as owner. Preserve the database error for diagnosis;
-    # do not disable RLS or retry with elevated credentials.
     try:
-        client.table("organization_members").insert({
-            "organization_id": org_id,
-            "user_id": authenticated_user_id,
-            "role": "owner",
-        }).execute()
+        result = client.rpc(
+            "create_organization_and_owner",
+            {"organization_name": normalized_name},
+        ).execute()
     except Exception as exc:
         raise RuntimeError(
-            "A organização foi criada, mas não foi possível registar "
-            f"o proprietário (ID: {org_id}). Verifica a política RLS "
-            "de organization_members. "
+            "Não foi possível criar a empresa e registar o proprietário. "
+            "Confirma se a migração "
+            "supabase/migrations/20261211_create_organization_and_owner.sql "
+            "já foi executada no Supabase. "
             f"Detalhe: {exc}"
         ) from exc
+
+    organization_id = result.data
+    if not organization_id:
+        raise RuntimeError(
+            "O Supabase não confirmou a criação da empresa nem o registo do proprietário."
+        )
+    return str(organization_id)
 
 
 def save_campaign_rows(client: Client, organization_id: str, user_id: str,
