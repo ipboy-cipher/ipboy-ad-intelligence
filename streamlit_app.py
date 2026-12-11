@@ -1,21 +1,41 @@
 from __future__ import annotations
 
-from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
 from src.analysis import performance_alerts
-from src.metrics import calculate_metrics, summarize_metrics
+from src.ai_analyst import generate_ai_analysis
+from src.auth import (
+    configured_supabase,
+    create_organization,
+    get_client,
+    get_organizations,
+    sign_in,
+    sign_out,
+    sign_up,
+    save_campaign_rows,
+    load_campaign_rows,
+)
+from src.metrics import summarize_metrics
 
 ROOT = Path(__file__).resolve().parent
 DEMO_FILE = ROOT / "data" / "demo_campaigns.csv"
+REQUIRED = ["date", "campaign", "spend", "impressions", "clicks", "conversions", "revenue"]
+COLUMN_ALIASES = {
+    "data": "date", "day": "date", "campaign_name": "campaign", "campanha": "campaign",
+    "gasto": "spend", "cost": "spend", "valor_gasto": "spend", "investimento": "spend",
+    "impressoes": "impressions", "cliques": "clicks", "link_clicks": "clicks",
+    "conversoes": "conversions", "results": "conversions",
+    "receita": "revenue", "purchase_value": "revenue", "conversion_value": "revenue",
+}
 
 st.set_page_config(
     page_title="IPBOY Ad Intelligence",
-    page_icon="📊",
+    page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -23,21 +43,30 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .stApp { background: #07111f; color: #e8f1ff; }
-      [data-testid="stSidebar"] { background: #0b1728; }
-      .block-container { padding-top: 1.7rem; }
-      .hero {
-        padding: 1.4rem 1.6rem; border: 1px solid #173d63;
-        border-radius: 18px; background: linear-gradient(120deg,#0d2037,#101a31);
-        margin-bottom: 1rem;
-      }
-      .hero h1 { color: #eaf4ff; margin-bottom: .2rem; }
-      .hero p { color: #9dc7f5; margin-bottom: 0; }
-      div[data-testid="stMetric"] {
-        background: #0d1b2d; border: 1px solid #173d63;
-        padding: 14px; border-radius: 12px;
-      }
-      .notice { color: #a9c2dd; font-size: .9rem; }
+      @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+      .stApp { background: #07101d; color: #e8f1ff; font-family: 'DM Sans', sans-serif; }
+      [data-testid="stSidebar"] { background: #0a1728; border-right: 1px solid #18314c; }
+      .block-container { padding-top: 1.3rem; padding-bottom: 2.5rem; max-width: 1500px; }
+      .brand { display:flex; gap:12px; align-items:center; margin-bottom:1.1rem; }
+      .brand-mark { width:42px; height:42px; display:flex; align-items:center; justify-content:center;
+        border-radius:13px; background:linear-gradient(145deg,#23b9ff,#3156ff); color:white;
+        font-family:'Space Grotesk',sans-serif; font-weight:700; box-shadow:0 0 24px #178aff35; }
+      .brand-title { font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:1.25rem; letter-spacing:.02em; color:#f3f8ff; }
+      .brand-sub { font-size:.78rem; color:#8ca9c8; margin-top:-3px; }
+      .hero { padding:1.45rem 1.55rem; border:1px solid #1d4267; border-radius:20px;
+        background:radial-gradient(ellipse at top right,#153b61 0%,transparent 50%),linear-gradient(120deg,#0c1e32,#0d1729);
+        margin-bottom:1.1rem; }
+      .eyebrow { color:#58c7ff; text-transform:uppercase; letter-spacing:.16em; font-size:.72rem; font-weight:700; }
+      .hero h1 { font-family:'Space Grotesk',sans-serif; color:#f1f7ff; margin:.35rem 0 .45rem 0; font-size:clamp(1.65rem,4vw,2.35rem); }
+      .hero p { color:#a7c3e2; margin:0; max-width:780px; }
+      div[data-testid="stMetric"] { background:linear-gradient(145deg,#0e2034,#0a1727); border:1px solid #1b3855; padding:15px; border-radius:15px; }
+      div[data-testid="stMetricLabel"] { color:#9cb6d3; }
+      div[data-testid="stMetricValue"] { color:#f0f7ff; font-family:'Space Grotesk',sans-serif; }
+      div[data-testid="stTabs"] button { color:#b4cbe4; }
+      .pill { display:inline-block; padding:4px 9px; border:1px solid #245178; border-radius:99px; color:#8ddcff; font-size:.75rem; }
+      .notice { color:#8fa9c5; font-size:.84rem; }
+      .section-title { font-family:'Space Grotesk',sans-serif; color:#edf5ff; font-size:1.2rem; font-weight:600; }
+      div.stButton > button[kind="primary"] { background:linear-gradient(100deg,#128ee8,#3158ed); border:0; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -45,32 +74,27 @@ st.markdown(
 
 st.markdown(
     """
+    <div class="brand">
+      <div class="brand-mark">IP</div>
+      <div><div class="brand-title">IPBOY <span style="color:#59c7ff">AD INTELLIGENCE</span></div>
+      <div class="brand-sub">MARKETING PERFORMANCE PLATFORM</div></div>
+    </div>
     <div class="hero">
-      <h1>IPBOY AD INTELLIGENCE</h1>
-      <p>Transformamos dados publicitários em decisões mais claras.</p>
+      <div class="eyebrow">Data-driven advertising</div>
+      <h1>Os teus dados. Decisões mais inteligentes.</h1>
+      <p>Analisa campanhas, acompanha indicadores e descobre o que merece atenção — num único espaço.</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
-st.caption("MVP 0.1 · Demonstração analítica · Sem ligação automática a contas publicitárias")
-
-REQUIRED = ["date", "campaign", "spend", "impressions", "clicks", "conversions", "revenue"]
-COLUMN_ALIASES = {
-    "data": "date", "day": "date", "campaign_name": "campaign", "campanha": "campaign",
-    "gasto": "spend", "cost": "spend", "valor_gasto": "spend", "investimento": "spend",
-    "impressoes": "impressions", "impressions": "impressions",
-    "cliques": "clicks", "link_clicks": "clicks",
-    "conversoes": "conversions", "results": "conversions",
-    "receita": "revenue", "purchase_value": "revenue", "conversion_value": "revenue",
-}
-
 
 def normalize_columns(frame: pd.DataFrame) -> pd.DataFrame:
     frame = frame.copy()
-    names = {}
+    names: dict[Any, str] = {}
     for col in frame.columns:
         key = str(col).strip().lower().replace(" ", "_").replace("-", "_")
-        key = key.replace("ç", "c").replace("õ", "o").replace("ã", "a").replace("é", "e")
+        for old, new in [("ç","c"),("õ","o"),("ã","a"),("á","a"),("é","e"),("í","i"),("ó","o"),("ú","u")]:
+            key = key.replace(old, new)
         names[col] = COLUMN_ALIASES.get(key, key)
     return frame.rename(columns=names)
 
@@ -81,31 +105,30 @@ def load_uploaded(upload) -> pd.DataFrame:
         return pd.read_csv(upload)
     if suffix in [".xlsx", ".xls"]:
         return pd.read_excel(upload)
-    raise ValueError("Formato não suportado. Envie um ficheiro CSV ou Excel.")
+    raise ValueError("Formato não suportado. Envia um ficheiro CSV ou Excel.")
 
 
 def validate_data(frame: pd.DataFrame) -> tuple[pd.DataFrame | None, list[str]]:
     frame = normalize_columns(frame)
     missing = [col for col in REQUIRED if col not in frame.columns]
     if missing:
-        return None, [f"Faltam estas colunas obrigatórias: {', '.join(missing)}"]
-
+        return None, [f"Faltam colunas obrigatórias: {', '.join(missing)}"]
     frame = frame[REQUIRED].copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
-    errors = []
+    errors: list[str] = []
     if frame["date"].isna().any():
         errors.append(f"{int(frame['date'].isna().sum())} linha(s) têm datas inválidas.")
     frame["campaign"] = frame["campaign"].astype(str).str.strip()
     if (frame["campaign"] == "").any():
         errors.append("Existem linhas sem nome de campanha.")
-
     for col in ["spend", "impressions", "clicks", "conversions", "revenue"]:
-        original = frame[col]
-        frame[col] = pd.to_numeric(original, errors="coerce")
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
         if frame[col].isna().any():
             errors.append(f"A coluna '{col}' contém valores vazios ou não numéricos.")
         if (frame[col].dropna() < 0).any():
             errors.append(f"A coluna '{col}' contém valores negativos.")
+    if frame.empty:
+        errors.append("O ficheiro não contém linhas.")
     if errors:
         return None, errors
     frame["date"] = frame["date"].dt.normalize()
@@ -116,134 +139,247 @@ def kz(value: float) -> str:
     return "—" if pd.isna(value) else f"{value:,.2f} Kz".replace(",", " ")
 
 
-with st.sidebar:
-    st.header("Dados")
-    source = st.radio("Fonte dos dados", ["Demonstração fictícia", "Importar ficheiro"])
-    upload = None
-    if source == "Importar ficheiro":
-        upload = st.file_uploader("Escolhe CSV ou Excel", type=["csv", "xlsx", "xls"])
-    st.divider()
-    st.markdown("**Formato esperado**")
-    st.code("date, campaign, spend, impressions, clicks, conversions, revenue", language="text")
-    st.caption("As colunas de receita e conversões são necessárias para calcular ROAS e CPA.")
+def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str | None = None,
+                     client=None, user_email: str | None = None) -> None:
+    if demo_mode:
+        st.info("Modo demonstração: estes dados são fictícios. Não carregues dados confidenciais nesta demonstração.")
+    with st.sidebar:
+        st.subheader("Filtros")
+        campaign_options = sorted(data["campaign"].unique().tolist())
+        chosen = st.multiselect("Campanhas", campaign_options, default=campaign_options)
+        min_date, max_date = data["date"].min().date(), data["date"].max().date()
+        dates = st.date_input("Período", value=(min_date, max_date), min_value=min_date, max_value=max_date)
+        if isinstance(dates, tuple) and len(dates) == 2:
+            start, end = dates
+        else:
+            start = end = dates
+        st.divider()
+        st.caption("Formato esperado para importação")
+        st.code("date, campaign, spend, impressions, clicks, conversions, revenue", language="text")
+        st.caption("Investimento, receita e métricas financeiras são apresentados em Kz quando os dados de origem usam Kz.")
 
-if source == "Demonstração fictícia":
-    raw = pd.read_csv(DEMO_FILE)
-    demo_mode = True
-elif upload is not None:
-    try:
-        raw = load_uploaded(upload)
-        demo_mode = False
-    except Exception as exc:
-        st.error(f"Não foi possível ler o ficheiro: {exc}")
+    filtered = data[data["campaign"].isin(chosen) & data["date"].dt.date.between(start, end)].copy()
+    if filtered.empty:
+        st.warning("Não existem dados para os filtros escolhidos.")
+        return
+    metrics = summarize_metrics(filtered)
+    st.markdown('<div class="section-title">Resumo executivo</div>', unsafe_allow_html=True)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Investimento", kz(metrics["spend"]))
+    c2.metric("Impressões", f'{metrics["impressions"]:,.0f}'.replace(",", " "))
+    c3.metric("Cliques", f'{metrics["clicks"]:,.0f}'.replace(",", " "))
+    c4.metric("Conversões", f'{metrics["conversions"]:,.0f}'.replace(",", " "))
+    c5, c6, c7, c8 = st.columns(4)
+    c5.metric("CPC médio", kz(metrics["CPC"]))
+    c6.metric("CTR", "—" if pd.isna(metrics["CTR"]) else f'{metrics["CTR"]:.2f}%')
+    c7.metric("CPA", kz(metrics["CPA"]))
+    c8.metric("ROAS", "—" if pd.isna(metrics["ROAS"]) else f'{metrics["ROAS"]:.2f}x')
+    st.caption("CPC = investimento ÷ cliques · CTR = cliques ÷ impressões · CPA = investimento ÷ conversões · ROAS = receita atribuída ÷ investimento.")
+
+    tab_overview, tab_campaigns, tab_analyst, tab_export = st.tabs(
+        ["Visão geral", "Campanhas", "Analista IA", "Relatórios"]
+    )
+    with tab_overview:
+        left, right = st.columns(2)
+        daily = filtered.groupby("date", as_index=False).agg(Investimento=("spend", "sum"), Receita=("revenue", "sum"))
+        with left:
+            st.subheader("Investimento ao longo do tempo")
+            fig = px.line(daily, x="date", y="Investimento", markers=True)
+            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#dceaff",
+                              xaxis_title="Data", yaxis_title="Investimento (Kz)", margin=dict(l=5,r=5,t=20,b=5))
+            st.plotly_chart(fig, use_container_width=True)
+        with right:
+            st.subheader("Investimento vs. receita")
+            fig = px.bar(daily, x="date", y=["Investimento", "Receita"], barmode="group")
+            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#dceaff",
+                              xaxis_title="Data", yaxis_title="Valor (Kz)", margin=dict(l=5,r=5,t=20,b=5), legend_title_text="")
+            st.plotly_chart(fig, use_container_width=True)
+        st.subheader("Alertas para investigar")
+        for alert in performance_alerts(filtered):
+            st.write(f"• {alert}")
+    with tab_campaigns:
+        st.subheader("Desempenho por campanha")
+        grouped = filtered.groupby("campaign", as_index=False).agg(
+            Investimento=("spend","sum"), Impressões=("impressions","sum"), Cliques=("clicks","sum"),
+            Conversões=("conversions","sum"), Receita=("revenue","sum"))
+        grouped["CPC (Kz)"] = grouped["Investimento"].div(grouped["Cliques"].where(grouped["Cliques"] != 0))
+        grouped["CTR (%)"] = grouped["Cliques"].div(grouped["Impressões"].where(grouped["Impressões"] != 0))*100
+        grouped["CPA (Kz)"] = grouped["Investimento"].div(grouped["Conversões"].where(grouped["Conversões"] != 0))
+        grouped["ROAS"] = grouped["Receita"].div(grouped["Investimento"].where(grouped["Investimento"] != 0))
+        st.dataframe(grouped, use_container_width=True, hide_index=True)
+    with tab_analyst:
+        st.subheader("Analista de campanhas")
+        st.write("Recebe uma leitura explicativa dos indicadores e sugestões de experiências. As sugestões são hipóteses a validar, não garantias de resultado.")
+        use_ai = st.checkbox("Permito enviar os indicadores agregados e nomes de campanhas ao fornecedor de IA configurado", value=False,
+                             help="Só é usado quando uma chave de API foi configurada nos Secrets do Streamlit. Evita incluir dados pessoais ou confidenciais.")
+        if st.button("Gerar análise", type="primary"):
+            with st.spinner("A analisar os indicadores…"):
+                try:
+                    result = generate_ai_analysis(filtered, allow_external_ai=use_ai)
+                    st.markdown(result["text"])
+                    if result["provider"] == "rules":
+                        st.caption("Análise baseada em regras locais; nenhuma informação foi enviada a um fornecedor de IA.")
+                    else:
+                        st.caption("A análise de IA usa dados agregados selecionados. Confirma as conclusões antes de tomar decisões.")
+                except Exception as exc:
+                    st.error(f"Não foi possível gerar a análise: {exc}")
+        st.info("A versão atual apenas recomenda análises e testes. Não altera orçamentos nem publica anúncios.")
+    with tab_export:
+        st.subheader("Exportar relatório")
+        grouped = filtered.groupby("campaign", as_index=False).agg(
+            Investimento=("spend","sum"), Impressões=("impressions","sum"), Cliques=("clicks","sum"),
+            Conversões=("conversions","sum"), Receita=("revenue","sum"))
+        grouped["CPC (Kz)"] = grouped["Investimento"].div(grouped["Cliques"].where(grouped["Cliques"] != 0))
+        grouped["CTR (%)"] = grouped["Cliques"].div(grouped["Impressões"].where(grouped["Impressões"] != 0))*100
+        grouped["CPA (Kz)"] = grouped["Investimento"].div(grouped["Conversões"].where(grouped["Conversões"] != 0))
+        grouped["ROAS"] = grouped["Receita"].div(grouped["Investimento"].where(grouped["Investimento"] != 0))
+        st.download_button("Descarregar relatório CSV", grouped.to_csv(index=False).encode("utf-8-sig"),
+                           file_name="ipboy_ad_intelligence_report.csv", mime="text/csv")
+        st.caption("ROAS não equivale a lucro. Os resultados dependem da qualidade e atribuição dos dados de origem.")
+
+supabase_ready = configured_supabase()
+if not supabase_ready:
+    with st.sidebar:
+        st.markdown('<span class="pill">DEMO MODE</span>', unsafe_allow_html=True)
+        st.caption("Autenticação multiempresa ainda não está ligada. Só usa dados fictícios aqui.")
+    st.warning("A área multiempresa está preparada no código, mas ainda não está ativada. Não uses dados reais de clientes até configurar e testar o Supabase e as políticas RLS.")
+    demo_data = pd.read_csv(DEMO_FILE)
+    demo_data, errors = validate_data(demo_data)
+    if errors or demo_data is None:
+        st.error("Os dados internos da demonstração não passaram a validação.")
         st.stop()
-else:
-    st.info("Carrega um ficheiro CSV ou Excel na barra lateral, ou seleciona a demonstração fictícia.")
+    with st.sidebar:
+        st.header("Dados de demonstração")
+        source = st.radio("Fonte", ["Demonstração fictícia", "Importar ficheiro"], key="demo_source")
+        uploaded = st.file_uploader("Importar CSV ou Excel (sessão temporária)", type=["csv","xlsx","xls"], key="demo_upload") if source == "Importar ficheiro" else None
+    if source == "Importar ficheiro":
+        if uploaded is None:
+            st.info("Carrega um ficheiro para analisar nesta sessão. Os dados não são guardados como conta empresarial.")
+            st.stop()
+        try:
+            raw = load_uploaded(uploaded)
+        except Exception as exc:
+            st.error(f"Falha ao ler ficheiro: {exc}")
+            st.stop()
+        demo_data, errors = validate_data(raw)
+        if errors or demo_data is None:
+            for error in errors:
+                st.error(error)
+            st.stop()
+    render_dashboard(demo_data, demo_mode=(source == "Demonstração fictícia"))
     st.stop()
 
-data, validation_errors = validate_data(raw)
-if validation_errors or data is None:
-    st.error("O ficheiro precisa de correção antes da análise.")
-    for error in validation_errors:
-        st.write(f"• {error}")
+# Supabase is configured: require authentication before showing organization data.
+client = get_client()
+if "supabase_access_token" in st.session_state and "supabase_refresh_token" in st.session_state:
+    try:
+        client.auth.set_session(st.session_state["supabase_access_token"], st.session_state["supabase_refresh_token"])
+    except Exception:
+        st.session_state.pop("supabase_access_token", None)
+        st.session_state.pop("supabase_refresh_token", None)
+
+if not st.session_state.get("supabase_user"):
+    st.subheader("Acede ao teu espaço")
+    st.caption("Cada utilizador só verá organizações e campanhas permitidas pelas políticas de segurança da base de dados.")
+    login_tab, signup_tab = st.tabs(["Entrar", "Criar conta"])
+    with login_tab:
+        with st.form("login_form"):
+            email = st.text_input("E-mail", key="login_email")
+            password = st.text_input("Palavra-passe", type="password", key="login_password")
+            submitted = st.form_submit_button("Entrar", type="primary")
+        if submitted:
+            try:
+                user, session = sign_in(client, email, password)
+                st.session_state["supabase_user"] = {"id": user.id, "email": user.email}
+                st.session_state["supabase_access_token"] = session.access_token
+                st.session_state["supabase_refresh_token"] = session.refresh_token
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Não foi possível iniciar sessão: {exc}")
+    with signup_tab:
+        with st.form("signup_form"):
+            new_email = st.text_input("E-mail", key="signup_email")
+            new_password = st.text_input("Palavra-passe (mínimo recomendado: 12 caracteres)", type="password", key="signup_password")
+            submitted_signup = st.form_submit_button("Criar conta")
+        if submitted_signup:
+            try:
+                result = sign_up(client, new_email, new_password)
+                if getattr(result, "session", None):
+                    st.success("Conta criada. Já podes entrar.")
+                else:
+                    st.success("Se a confirmação de e-mail estiver ativa, confirma a mensagem recebida antes de entrar.")
+            except Exception as exc:
+                st.error(f"Não foi possível criar a conta: {exc}")
     st.stop()
 
-if demo_mode:
-    st.info("Estás a visualizar dados totalmente fictícios. Não representam resultados de clientes reais.")
+user = st.session_state["supabase_user"]
+with st.sidebar:
+    st.markdown(f"**Sessão:** {user.get('email','utilizador')}")
+    if st.button("Terminar sessão"):
+        sign_out(client)
+        for key in ["supabase_user","supabase_access_token","supabase_refresh_token","active_org_id"]:
+            st.session_state.pop(key, None)
+        st.rerun()
+
+try:
+    organizations = get_organizations(client)
+except Exception as exc:
+    st.error("Não foi possível carregar as organizações. Confirma se executaste o SQL de configuração e as políticas de segurança.")
+    st.exception(exc)
+    st.stop()
+
+if not organizations:
+    st.subheader("Criar o primeiro espaço empresarial")
+    st.write("Este espaço ficará associado à tua conta. Depois poderás convidar membros através da gestão de acessos que construiremos na próxima etapa.")
+    with st.form("create_org_form"):
+        org_name = st.text_input("Nome da empresa ou espaço")
+        create = st.form_submit_button("Criar espaço", type="primary")
+    if create:
+        try:
+            create_organization(client, user["id"], org_name.strip())
+            st.success("Espaço criado.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Não foi possível criar o espaço: {exc}")
+    st.stop()
+
+org_names = {item["id"]: item["name"] for item in organizations}
+default_index = 0
+if st.session_state.get("active_org_id") in org_names:
+    default_index = list(org_names).index(st.session_state["active_org_id"])
+selected_org = st.selectbox("Espaço empresarial", list(org_names), index=default_index, format_func=lambda oid: org_names[oid])
+st.session_state["active_org_id"] = selected_org
 
 with st.sidebar:
-    st.subheader("Filtros")
-    campaign_options = sorted(data["campaign"].unique().tolist())
-    chosen_campaigns = st.multiselect("Campanhas", campaign_options, default=campaign_options)
-    min_date = data["date"].min().date()
-    max_date = data["date"].max().date()
-    selected_dates = st.date_input("Período", value=(min_date, max_date), min_value=min_date, max_value=max_date)
+    st.header("Dados da empresa")
+    uploaded = st.file_uploader("Importar CSV ou Excel", type=["csv","xlsx","xls"], key="org_upload")
+    if uploaded is not None and st.button("Validar e guardar na empresa", type="primary"):
+        try:
+            parsed, errors = validate_data(load_uploaded(uploaded))
+            if errors or parsed is None:
+                for error in errors:
+                    st.error(error)
+            else:
+                save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
+                st.success(f"{len(parsed)} linhas guardadas.")
+                st.rerun()
+        except Exception as exc:
+            st.error(f"Não foi possível guardar os dados: {exc}")
 
-if isinstance(selected_dates, tuple) and len(selected_dates) == 2:
-    start_date, end_date = selected_dates
-else:
-    start_date = end_date = selected_dates
-
-filtered = data[
-    data["campaign"].isin(chosen_campaigns)
-    & data["date"].dt.date.between(start_date, end_date)
-].copy()
-
-if filtered.empty:
-    st.warning("Não existem dados para os filtros escolhidos.")
+try:
+    company_data = load_campaign_rows(client, selected_org)
+except Exception as exc:
+    st.error("Não foi possível carregar os dados desta empresa. Verifica as tabelas e as políticas RLS.")
+    st.exception(exc)
     st.stop()
 
-metrics = summarize_metrics(filtered)
-st.subheader("Visão geral")
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Investimento", kz(metrics["spend"]))
-c2.metric("Impressões", f'{metrics["impressions"]:,.0f}'.replace(",", " "))
-c3.metric("Cliques", f'{metrics["clicks"]:,.0f}'.replace(",", " "))
-c4.metric("Conversões", f'{metrics["conversions"]:,.0f}'.replace(",", " "))
-
-c5, c6, c7, c8 = st.columns(4)
-c5.metric("CPC médio", kz(metrics["CPC"]))
-c6.metric("CTR", "—" if pd.isna(metrics["CTR"]) else f'{metrics["CTR"]:.2f}%')
-c7.metric("CPA", kz(metrics["CPA"]))
-c8.metric("ROAS", "—" if pd.isna(metrics["ROAS"]) else f'{metrics["ROAS"]:.2f}x')
-
-st.caption("CPC = investimento ÷ cliques · CTR = cliques ÷ impressões · CPA = investimento ÷ conversões · ROAS = receita atribuída ÷ investimento.")
-
-st.divider()
-left, right = st.columns(2)
-daily = filtered.groupby("date", as_index=False).agg(
-    Investimento=("spend", "sum"), Receita=("revenue", "sum")
-)
-with left:
-    st.subheader("Investimento ao longo do tempo")
-    fig_spend = px.line(daily, x="date", y="Investimento", markers=True, title=None)
-    fig_spend.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font_color="#dceaff", xaxis_title="Data", yaxis_title="Investimento (Kz)",
-        margin=dict(l=10, r=10, t=20, b=10),
-    )
-    st.plotly_chart(fig_spend, use_container_width=True)
-with right:
-    st.subheader("Investimento vs. receita")
-    fig_rev = px.bar(daily, x="date", y=["Investimento", "Receita"], barmode="group")
-    fig_rev.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font_color="#dceaff", xaxis_title="Data", yaxis_title="Valor (Kz)",
-        margin=dict(l=10, r=10, t=20, b=10), legend_title_text=""
-    )
-    st.plotly_chart(fig_rev, use_container_width=True)
-
-st.divider()
-st.subheader("Desempenho por campanha")
-by_campaign = filtered.groupby("campaign", as_index=False).agg(
-    Investimento=("spend", "sum"),
-    Impressões=("impressions", "sum"),
-    Cliques=("clicks", "sum"),
-    Conversões=("conversions", "sum"),
-    Receita=("revenue", "sum"),
-)
-by_campaign["CPC (Kz)"] = by_campaign["Investimento"].div(by_campaign["Cliques"].where(by_campaign["Cliques"] != 0))
-by_campaign["CTR (%)"] = by_campaign["Cliques"].div(by_campaign["Impressões"].where(by_campaign["Impressões"] != 0)) * 100
-by_campaign["CPA (Kz)"] = by_campaign["Investimento"].div(by_campaign["Conversões"].where(by_campaign["Conversões"] != 0))
-by_campaign["ROAS"] = by_campaign["Receita"].div(by_campaign["Investimento"].where(by_campaign["Investimento"] != 0))
-st.dataframe(by_campaign, use_container_width=True, hide_index=True)
-
-st.divider()
-st.subheader("Alertas e pontos para investigar")
-for alert in performance_alerts(filtered):
-    st.write(f"• {alert}")
-
-st.divider()
-st.subheader("Exportar relatório")
-report = by_campaign.to_csv(index=False).encode("utf-8-sig")
-st.download_button(
-    "Descarregar resumo em CSV",
-    data=report,
-    file_name="ipboy_ad_intelligence_report.csv",
-    mime="text/csv",
-)
-
-st.markdown(
-    '<p class="notice">MVP demonstrativo. Os resultados dependem da qualidade e atribuição dos dados fornecidos. ROAS não equivale a lucro. Esta versão não altera campanhas nem se liga automaticamente a contas de anúncios.</p>',
-    unsafe_allow_html=True,
-)
+if company_data.empty:
+    st.info("Este espaço ainda não tem dados. Importa um relatório CSV/Excel na barra lateral. Até lá, podes explorar a demonstração fictícia.")
+    with st.expander("Abrir demonstração sem misturar dados da empresa"):
+        demo = pd.read_csv(DEMO_FILE)
+        demo, errors = validate_data(demo)
+        if not errors and demo is not None:
+            render_dashboard(demo, demo_mode=True)
+else:
+    st.caption(f"Espaço empresarial: {org_names[selected_org]} · {len(company_data)} registos carregados")
+    render_dashboard(company_data, demo_mode=False, organization_id=selected_org, client=client, user_email=user.get("email"))
