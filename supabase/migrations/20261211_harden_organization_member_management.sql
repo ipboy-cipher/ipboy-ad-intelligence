@@ -6,6 +6,79 @@
 
 BEGIN;
 
+-- Keep the owner-recovery path from bypassing the new member-management
+-- hierarchy: repair only a truly orphaned organization (zero memberships).
+-- If the creator is already a member, do not change their role. If other
+-- memberships exist and the creator is absent, require normal owner-managed recovery.
+CREATE OR REPLACE FUNCTION public.create_organization_and_owner(organization_name text)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+    caller_id uuid := auth.uid();
+    normalized_name text := trim(organization_name);
+    v_organization_id uuid;
+BEGIN
+    IF caller_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
+    END IF;
+
+    IF normalized_name IS NULL
+       OR char_length(normalized_name) < 2
+       OR char_length(normalized_name) > 120 THEN
+        RAISE EXCEPTION 'Organization name must contain 2 to 120 characters'
+            USING ERRCODE = '22023';
+    END IF;
+
+    SELECT o.id
+      INTO v_organization_id
+      FROM public.organizations AS o
+     WHERE o.created_by = caller_id
+       AND lower(o.name) = lower(normalized_name)
+     ORDER BY o.created_at DESC
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_organization_id IS NOT NULL THEN
+        -- A current membership must never be promoted by this recovery RPC.
+        IF EXISTS (
+            SELECT 1
+              FROM public.organization_members AS m
+             WHERE m.organization_id = v_organization_id
+               AND m.user_id = caller_id
+        ) THEN
+            RETURN v_organization_id;
+        END IF;
+
+        -- Recover only a fully orphaned organization, not one that has an
+        -- established membership hierarchy.
+        IF EXISTS (
+            SELECT 1
+              FROM public.organization_members AS m
+             WHERE m.organization_id = v_organization_id
+        ) THEN
+            RAISE EXCEPTION 'Organization already has members; owner recovery requires an existing owner'
+                USING ERRCODE = '42501';
+        END IF;
+    ELSE
+        INSERT INTO public.organizations (name, created_by)
+        VALUES (normalized_name, caller_id)
+        RETURNING id INTO v_organization_id;
+    END IF;
+
+    INSERT INTO public.organization_members (organization_id, user_id, role)
+    VALUES (v_organization_id, caller_id, 'owner')
+    ON CONFLICT (organization_id, user_id) DO NOTHING;
+
+    RETURN v_organization_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_organization_and_owner(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_organization_and_owner(text) TO authenticated;
+
 -- Serialize all membership-management operations for a given organization by
 -- locking its organizations row before checking actor privileges or owner count.
 CREATE OR REPLACE FUNCTION public.manage_org_member_add(
@@ -261,6 +334,11 @@ REVOKE INSERT, UPDATE, DELETE
     FROM PUBLIC, anon, authenticated;
 
 GRANT SELECT ON TABLE public.organization_members TO authenticated;
+
+-- Prevent administrators from changing organizations.created_by to themselves.
+-- Keep the existing name-edit capability while denying direct writes to identity fields.
+REVOKE UPDATE ON TABLE public.organizations FROM PUBLIC, anon, authenticated;
+GRANT UPDATE (name) ON TABLE public.organizations TO authenticated;
 
 -- RPCs are the only authenticated mutation path for organization memberships.
 REVOKE ALL ON FUNCTION public.manage_org_member_add(uuid, uuid, text) FROM PUBLIC, anon;
