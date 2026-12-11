@@ -21,18 +21,10 @@ from src.auth import (
     load_campaign_rows,
 )
 from src.metrics import summarize_metrics
+from src.validation import normalize_columns, load_uploaded, validate_data
 
 ROOT = Path(__file__).resolve().parent
 DEMO_FILE = ROOT / "data" / "demo_campaigns.csv"
-REQUIRED = ["date", "campaign", "spend", "impressions", "clicks", "conversions", "revenue"]
-COLUMN_ALIASES = {
-    "data": "date", "day": "date", "campaign_name": "campaign", "campanha": "campaign",
-    "gasto": "spend", "cost": "spend", "valor_gasto": "spend", "investimento": "spend",
-    "impressoes": "impressions", "cliques": "clicks", "link_clicks": "clicks",
-    "conversoes": "conversions", "results": "conversions",
-    "receita": "revenue", "purchase_value": "revenue", "conversion_value": "revenue",
-}
-
 st.set_page_config(
     page_title="IPBOY Ad Intelligence",
     page_icon="📈",
@@ -87,53 +79,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-def normalize_columns(frame: pd.DataFrame) -> pd.DataFrame:
-    frame = frame.copy()
-    names: dict[Any, str] = {}
-    for col in frame.columns:
-        key = str(col).strip().lower().replace(" ", "_").replace("-", "_")
-        for old, new in [("ç","c"),("õ","o"),("ã","a"),("á","a"),("é","e"),("í","i"),("ó","o"),("ú","u")]:
-            key = key.replace(old, new)
-        names[col] = COLUMN_ALIASES.get(key, key)
-    return frame.rename(columns=names)
-
-
-def load_uploaded(upload) -> pd.DataFrame:
-    suffix = Path(upload.name).suffix.lower()
-    if suffix == ".csv":
-        return pd.read_csv(upload)
-    if suffix in [".xlsx", ".xls"]:
-        return pd.read_excel(upload)
-    raise ValueError("Formato não suportado. Envia um ficheiro CSV ou Excel.")
-
-
-def validate_data(frame: pd.DataFrame) -> tuple[pd.DataFrame | None, list[str]]:
-    frame = normalize_columns(frame)
-    missing = [col for col in REQUIRED if col not in frame.columns]
-    if missing:
-        return None, [f"Faltam colunas obrigatórias: {', '.join(missing)}"]
-    frame = frame[REQUIRED].copy()
-    frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
-    errors: list[str] = []
-    if frame["date"].isna().any():
-        errors.append(f"{int(frame['date'].isna().sum())} linha(s) têm datas inválidas.")
-    frame["campaign"] = frame["campaign"].astype(str).str.strip()
-    if (frame["campaign"] == "").any():
-        errors.append("Existem linhas sem nome de campanha.")
-    for col in ["spend", "impressions", "clicks", "conversions", "revenue"]:
-        frame[col] = pd.to_numeric(frame[col], errors="coerce")
-        if frame[col].isna().any():
-            errors.append(f"A coluna '{col}' contém valores vazios ou não numéricos.")
-        if (frame[col].dropna() < 0).any():
-            errors.append(f"A coluna '{col}' contém valores negativos.")
-    if frame.empty:
-        errors.append("O ficheiro não contém linhas.")
-    if errors:
-        return None, errors
-    frame["date"] = frame["date"].dt.normalize()
-    return frame, []
-
 
 def kz(value: float) -> str:
     return "—" if pd.isna(value) else f"{value:,.2f} Kz".replace(",", " ")
@@ -275,8 +220,10 @@ if "supabase_access_token" in st.session_state and "supabase_refresh_token" in s
     try:
         client.auth.set_session(st.session_state["supabase_access_token"], st.session_state["supabase_refresh_token"])
     except Exception:
-        st.session_state.pop("supabase_access_token", None)
-        st.session_state.pop("supabase_refresh_token", None)
+        # Never leave stale identity or organization state after an invalid session.
+        for key in ["supabase_user", "supabase_access_token", "supabase_refresh_token", "active_org_id"]:
+            st.session_state.pop(key, None)
+        st.rerun()
 
 if not st.session_state.get("supabase_user"):
     st.subheader("Acede ao teu espaço")
@@ -346,10 +293,14 @@ with st.sidebar:
                 st.error("Não foi possível atualizar o nome.")
                 st.caption(str(exc))
     if st.button("Terminar sessão"):
-        sign_out(client)
-        for key in ["supabase_user","supabase_access_token","supabase_refresh_token","active_org_id"]:
-            st.session_state.pop(key, None)
-        st.rerun()
+        try:
+            sign_out(client)
+        except Exception:
+            st.warning("A sessão remota não pôde ser terminada normalmente. Os dados locais desta sessão serão limpos.")
+        finally:
+            for key in ["supabase_user","supabase_access_token","supabase_refresh_token","active_org_id"]:
+                st.session_state.pop(key, None)
+            st.rerun()
 
 try:
     organizations = get_organizations(client)
@@ -605,8 +556,8 @@ with st.sidebar:
                 for error in errors:
                     st.error(error)
             else:
-                save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
-                st.success(f"{len(parsed)} linhas guardadas.")
+                inserted_count = save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
+                st.success(f"{inserted_count} linhas guardadas de forma atómica.")
                 st.rerun()
         except Exception as exc:
             st.error(f"Não foi possível guardar os dados: {exc}")
