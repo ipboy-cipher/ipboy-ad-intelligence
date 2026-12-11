@@ -120,4 +120,55 @@ GRANT EXECUTE ON FUNCTION public.manage_org_member_add_by_email(uuid, text, text
 CREATE POLICY "users can read own profile" ON public.user_profiles
 FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
 
+
+CREATE OR REPLACE FUNCTION public.get_my_profile()
+RETURNS TABLE(first_name text, last_name text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
+    END IF;
+    RETURN QUERY
+    SELECT p.first_name, p.last_name
+    FROM public.user_profiles p
+    WHERE p.user_id = auth.uid();
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_my_profile() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_profile() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.update_my_profile(new_first_name text, new_last_name text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+    caller_id uuid := auth.uid();
+    v_first text := trim(coalesce(new_first_name, ''));
+    v_last text := trim(coalesce(new_last_name, ''));
+BEGIN
+    IF caller_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
+    END IF;
+    IF char_length(v_first) NOT BETWEEN 1 AND 80
+       OR char_length(v_last) NOT BETWEEN 1 AND 80 THEN
+        RAISE EXCEPTION 'First and last name must contain 1 to 80 characters' USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO public.user_profiles(user_id, first_name, last_name, updated_at)
+    VALUES (caller_id, v_first, v_last, now())
+    ON CONFLICT (user_id) DO UPDATE
+      SET first_name = EXCLUDED.first_name,
+          last_name = EXCLUDED.last_name,
+          updated_at = now();
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.update_my_profile(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_my_profile(text, text) TO authenticated;
+
 COMMIT;
