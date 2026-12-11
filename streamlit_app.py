@@ -328,14 +328,31 @@ except Exception as exc:
     st.exception(exc)
     st.stop()
 
-# Recover a creator-owned organization whose owner membership insert previously failed.
+# Only show recovery UI when a creator-owned organization is actually missing
+# the current user's membership. Previously this listed every organization created
+# by the user, even after recovery had succeeded.
+try:
+    membership_result = (
+        client.table("organization_members")
+        .select("organization_id,role")
+        .eq("user_id", str(user.get("id", "")))
+        .execute()
+    )
+    memberships = membership_result.data or []
+    membership_org_ids = {str(row.get("organization_id")) for row in memberships}
+except Exception as exc:
+    st.warning("Não foi possível verificar as associações de acesso. Atualiza a página e, se persistir, verifica as políticas RLS.")
+    st.exception(exc)
+    st.stop()
+
 orphan_candidates = [
     item for item in organizations
     if str(item.get("created_by", "")) == str(user.get("id", ""))
+    and str(item.get("id", "")) not in membership_org_ids
 ]
 if orphan_candidates:
     with st.expander("Problemas de acesso ao espaço empresarial"):
-        st.write("Se um espaço foi criado antes de uma falha de permissões, podes reparar a associação do proprietário.")
+        st.write("Foi encontrado um espaço criado pela tua conta sem associação de membro. Podes reparar o acesso do proprietário.")
         recovery_org = st.selectbox(
             "Espaço criado pela tua conta",
             orphan_candidates,
