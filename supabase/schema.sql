@@ -1,6 +1,5 @@
 -- IPBOY Ad Intelligence: initial multi-tenant schema for Supabase PostgreSQL.
--- Run this in Supabase SQL Editor only after reviewing it.
--- Uses the authenticated user's JWT; never expose a service-role key in Streamlit.
+-- Review before running in the Supabase SQL Editor. Never expose a service-role key.
 
 create extension if not exists pgcrypto;
 
@@ -39,11 +38,7 @@ create index if not exists idx_campaign_metrics_org_date on public.campaign_dail
 create index if not exists idx_campaign_metrics_org_campaign on public.campaign_daily_metrics(organization_id, campaign);
 
 create or replace function public.is_org_member(target_org uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
+returns boolean language sql stable security definer set search_path = public
 as $$
   select exists (
     select 1 from public.organization_members m
@@ -52,11 +47,7 @@ as $$
 $$;
 
 create or replace function public.has_org_role(target_org uuid, allowed_roles text[])
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
+returns boolean language sql stable security definer set search_path = public
 as $$
   select exists (
     select 1 from public.organization_members m
@@ -74,10 +65,10 @@ alter table public.organizations enable row level security;
 alter table public.organization_members enable row level security;
 alter table public.campaign_daily_metrics enable row level security;
 
-drop policy if exists "members can read their organizations" on public.organizations;
-create policy "members can read their organizations"
+drop policy if exists "members or creator can read organizations" on public.organizations;
+create policy "members or creator can read organizations"
 on public.organizations for select to authenticated
-using (public.is_org_member(id));
+using (created_by = auth.uid() or public.is_org_member(id));
 
 drop policy if exists "authenticated users can create organizations" on public.organizations;
 create policy "authenticated users can create organizations"
@@ -99,8 +90,7 @@ drop policy if exists "creator can add self as owner" on public.organization_mem
 create policy "creator can add self as owner"
 on public.organization_members for insert to authenticated
 with check (
-  user_id = auth.uid()
-  and role = 'owner'
+  user_id = auth.uid() and role = 'owner'
   and exists (
     select 1 from public.organizations o
     where o.id = organization_id and o.created_by = auth.uid()
