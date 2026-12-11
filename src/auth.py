@@ -114,13 +114,19 @@ def create_organization(client: Client, user_id: str, name: str) -> str:
 
 
 def save_campaign_rows(client: Client, organization_id: str, user_id: str,
-                       data: pd.DataFrame, source_filename: str) -> None:
+                       data: pd.DataFrame, source_filename: str) -> int:
+    """Insert one validated import atomically through a single database RPC.
+
+    Duplicate imports are deliberately not silently deduplicated: the current data
+    model does not define whether repeated campaign/date rows are valid split rows.
+    """
+    session = client.auth.get_session()
+    if not session or not session.user or str(session.user.id) != str(user_id):
+        raise RuntimeError("A sessão expirou ou não corresponde ao utilizador autenticado.")
+
     records = []
     for row in data.to_dict(orient="records"):
         records.append({
-            "organization_id": organization_id,
-            "uploaded_by": user_id,
-            "source_filename": source_filename[:240],
             "date": pd.Timestamp(row["date"]).date().isoformat(),
             "campaign": str(row["campaign"])[:240],
             "spend": float(row["spend"]),
@@ -129,9 +135,34 @@ def save_campaign_rows(client: Client, organization_id: str, user_id: str,
             "conversions": float(row["conversions"]),
             "revenue": float(row["revenue"]),
         })
-    # Insert in modest batches to avoid large requests from a mobile connection.
-    for start in range(0, len(records), 250):
-        client.table("campaign_daily_metrics").insert(records[start:start + 250]).execute()
+    if not records:
+        raise ValueError("Não existem linhas válidas para importar.")
+    if len(records) > 5000:
+        raise ValueError("Cada importação está limitada a 5 000 linhas. Divide o ficheiro e importa em partes.")
+
+    try:
+        result = client.rpc(
+            "import_campaign_metrics_atomic",
+            {
+                "target_org": str(organization_id),
+                "target_source_filename": str(source_filename)[:240],
+                "rows_payload": records,
+            },
+        ).execute()
+    except Exception as exc:
+        raise RuntimeError(
+            "A importação foi rejeitada. Nenhuma linha deve ser considerada guardada; "
+            "confirma a migração import_campaign_metrics_atomic e as permissões da organização. "
+            f"Detalhe: {exc}"
+        ) from exc
+
+    inserted = result.data
+    if isinstance(inserted, list) and inserted:
+        inserted = inserted[0]
+    try:
+        return int(inserted)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("O Supabase não confirmou quantas linhas foram guardadas.") from exc
 
 
 def load_campaign_rows(client: Client, organization_id: str) -> pd.DataFrame:
