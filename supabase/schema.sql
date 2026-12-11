@@ -38,7 +38,7 @@ create index if not exists idx_campaign_metrics_org_date on public.campaign_dail
 create index if not exists idx_campaign_metrics_org_campaign on public.campaign_daily_metrics(organization_id, campaign);
 
 create or replace function public.is_org_member(target_org uuid)
-returns boolean language sql stable security definer set search_path = public
+returns boolean language sql stable security definer set search_path = ''
 as $$
   select exists (
     select 1 from public.organization_members m
@@ -141,3 +141,38 @@ grant usage on schema public to authenticated;
 grant select, insert, update on public.organizations to authenticated;
 grant select, insert, update, delete on public.organization_members to authenticated;
 grant select, insert, update, delete on public.campaign_daily_metrics to authenticated;
+
+
+-- SECURITY HARDENING (2026-12-11)
+-- Keep this bootstrap schema aligned with the member-management migrations.
+-- Re-running this file must not restore direct membership writes or broad grants.
+
+DROP POLICY IF EXISTS "creator can add self as owner" ON public.organization_members;
+DROP POLICY IF EXISTS "owners and admins can add members" ON public.organization_members;
+DROP POLICY IF EXISTS "owners and admins can update memberships" ON public.organization_members;
+DROP POLICY IF EXISTS "owners and admins can remove memberships" ON public.organization_members;
+
+REVOKE ALL ON TABLE public.organizations FROM anon;
+REVOKE ALL ON TABLE public.organization_members FROM anon;
+REVOKE ALL ON TABLE public.campaign_daily_metrics FROM anon;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.organization_members
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.organization_members TO authenticated;
+
+-- Organization creation must use create_organization_and_owner(), which
+-- atomically creates the organization and its owner membership.
+REVOKE INSERT, DELETE ON TABLE public.organizations FROM PUBLIC, anon, authenticated;
+REVOKE UPDATE ON TABLE public.organizations FROM PUBLIC, anon, authenticated;
+GRANT UPDATE (name) ON TABLE public.organizations TO authenticated;
+
+-- Authenticated campaign access remains governed by the table's RLS policies.
+REVOKE ALL ON TABLE public.campaign_daily_metrics FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.campaign_daily_metrics TO authenticated;
+
+-- Functions used by RLS must not inherit a caller-controlled search_path.
+ALTER FUNCTION public.is_org_member(uuid) SET search_path = '';
+ALTER FUNCTION public.has_org_role(uuid, text[]) SET search_path = '';
+REVOKE ALL ON FUNCTION public.is_org_member(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.has_org_role(uuid, text[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_org_member(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.has_org_role(uuid, text[]) TO authenticated;
