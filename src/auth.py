@@ -36,10 +36,20 @@ def sign_in(client: Client, email: str, password: str):
     return result.user, result.session
 
 
-def sign_up(client: Client, email: str, password: str):
+def sign_up(client: Client, email: str, password: str, first_name: str, last_name: str):
+    first_name = first_name.strip()
+    last_name = last_name.strip()
     if not email.strip() or len(password) < 12:
         raise ValueError("Indica um e-mail válido e uma palavra-passe com pelo menos 12 caracteres.")
-    return client.auth.sign_up({"email": email.strip(), "password": password})
+    if not first_name or not last_name:
+        raise ValueError("Preenche o primeiro nome e o último nome.")
+    if len(first_name) > 80 or len(last_name) > 80:
+        raise ValueError("Cada parte do nome deve ter no máximo 80 caracteres.")
+    return client.auth.sign_up({
+        "email": email.strip(),
+        "password": password,
+        "options": {"data": {"first_name": first_name, "last_name": last_name}},
+    })
 
 
 def sign_out(client: Client) -> None:
