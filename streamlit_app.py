@@ -157,7 +157,7 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
         st.dataframe(grouped, use_container_width=True, hide_index=True)
     with tab_analyst:
         st.subheader("Analista de campanhas")
-        st.write("Recebe uma leitura explicativa dos indicadores e sugestões de experiências. As sugestões são hipóteses a validar, não garantias de resultado.")
+        st.write("O AI Campaign Intelligence interpreta indicadores agregados, resume anomalias e propõe experiências mensuráveis. As sugestões são hipóteses a validar, não garantias de resultado.")
         use_ai = st.checkbox("Permito enviar os indicadores agregados e nomes de campanhas ao fornecedor de IA configurado", value=False,
                              help="Só é usado quando uma chave de API foi configurada nos Secrets do Streamlit. Evita incluir dados pessoais ou confidenciais.")
         if st.button("Gerar análise", type="primary"):
