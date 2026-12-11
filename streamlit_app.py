@@ -21,11 +21,10 @@ from src.auth import (
     load_campaign_rows,
 )
 from src.metrics import summarize_metrics
-from src.validation import REQUIRED, normalize_columns, load_uploaded, validate_data
+from src.validation import normalize_columns, load_uploaded, validate_data
 
 ROOT = Path(__file__).resolve().parent
 DEMO_FILE = ROOT / "data" / "demo_campaigns.csv"
-REQUIRED = ["date", "campaign", "spend", "impressions", "clicks", "conversions", "revenue"]
 st.set_page_config(
     page_title="IPBOY Ad Intelligence",
     page_icon="📈",
@@ -557,8 +556,8 @@ with st.sidebar:
                 for error in errors:
                     st.error(error)
             else:
-                save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
-                st.success(f"{len(parsed)} linhas guardadas.")
+                inserted_count = save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
+                st.success(f"{inserted_count} linhas guardadas de forma atómica.")
                 st.rerun()
         except Exception as exc:
             st.error(f"Não foi possível guardar os dados: {exc}")
