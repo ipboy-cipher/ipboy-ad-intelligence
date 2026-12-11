@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import math
 
 import pandas as pd
 
@@ -56,7 +57,7 @@ def validate_data(frame: pd.DataFrame) -> tuple[pd.DataFrame | None, list[str]]:
 
     for col in ["spend", "impressions", "clicks", "conversions", "revenue"]:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
-        invalid = frame[col].isna() | ~frame[col].map(lambda value: pd.isna(value) or __import__("math").isfinite(float(value)))
+        invalid = frame[col].isna() | ~frame[col].map(lambda value: math.isfinite(float(value)) if not pd.isna(value) else False)
         if invalid.any():
             errors.append(f"A coluna '{col}' contém valores vazios, não numéricos ou não finitos.")
         if (frame[col].dropna() < 0).any():
