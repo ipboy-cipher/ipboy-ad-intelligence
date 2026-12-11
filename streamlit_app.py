@@ -298,12 +298,14 @@ if not st.session_state.get("supabase_user"):
                 st.error(f"Não foi possível iniciar sessão: {exc}")
     with signup_tab:
         with st.form("signup_form"):
+            first_name = st.text_input("Primeiro nome", key="signup_first_name")
+            last_name = st.text_input("Último nome", key="signup_last_name")
             new_email = st.text_input("E-mail", key="signup_email")
             new_password = st.text_input("Palavra-passe (mínimo recomendado: 12 caracteres)", type="password", key="signup_password")
             submitted_signup = st.form_submit_button("Criar conta")
         if submitted_signup:
             try:
-                result = sign_up(client, new_email, new_password)
+                result = sign_up(client, new_email, new_password, first_name, last_name)
                 if getattr(result, "session", None):
                     st.success("Conta criada. Já podes entrar.")
                 else:
@@ -314,7 +316,7 @@ if not st.session_state.get("supabase_user"):
 
 user = st.session_state["supabase_user"]
 with st.sidebar:
-    st.markdown(f"**Sessão:** {user.get('email','utilizador')}")
+    st.markdown(f"**Sessão:** {user.get('display_name') or 'Utilizador'}")
     if st.button("Terminar sessão"):
         sign_out(client)
         for key in ["supabase_user","supabase_access_token","supabase_refresh_token","active_org_id"]:
@@ -396,86 +398,86 @@ if st.session_state.get("active_org_id") in org_names:
 selected_org = st.selectbox("Espaço empresarial", list(org_names), index=default_index, format_func=lambda oid: org_names[oid])
 st.session_state["active_org_id"] = selected_org
 
-# Organization member management. Authorization is enforced again by the database RPCs.
+# Organization member directory. Database RPC checks membership and returns names/roles only.
 current_membership = next(
     (row for row in memberships if str(row.get("organization_id")) == str(selected_org)),
     None,
 )
 current_role = str(current_membership.get("role", "")) if current_membership else ""
 
-with st.expander("👥 Gestão de membros", expanded=False):
+ROLE_LABELS = {
+    "owner": "Proprietário",
+    "admin": "Administrador",
+    "analyst": "Analista",
+    "viewer": "Visualizador",
+}
+with st.expander("👥 Membros e funções", expanded=False):
     st.caption(f"Organização: {org_names[selected_org]}")
-    if current_role not in {"owner", "admin"}:
-        st.info("A gestão de membros está disponível apenas para proprietários e administradores.")
+    st.caption(f"A tua função: **{ROLE_LABELS.get(current_role, 'Membro')}**")
+    try:
+        member_response = client.rpc(
+            "get_org_members", {"target_org": str(selected_org)}
+        ).execute()
+        org_members = member_response.data or []
+    except Exception as exc:
+        org_members = []
+        st.error("Não foi possível carregar a lista de membros desta organização.")
+        st.caption(str(exc))
+
+    if org_members:
+        members_view = pd.DataFrame([
+            {
+                "Nome": row.get("display_name") or "Membro sem nome",
+                "Função": ROLE_LABELS.get(str(row.get("role")), "Membro"),
+            }
+            for row in org_members
+        ])
+        st.dataframe(members_view, use_container_width=True, hide_index=True)
     else:
-        try:
-            member_response = (
-                client.table("organization_members")
-                .select("user_id,role")
-                .eq("organization_id", str(selected_org))
-                .order("role")
-                .execute()
-            )
-            org_members = member_response.data or []
-        except Exception as exc:
-            org_members = []
-            st.error("Não foi possível carregar os membros autorizados desta organização.")
-            st.caption(str(exc))
+        st.info("Ainda não foi possível apresentar os membros desta organização.")
 
-        if org_members:
-            members_view = pd.DataFrame(org_members).rename(
-                columns={"user_id": "ID do utilizador", "role": "Função"}
-            )
-            st.dataframe(members_view, use_container_width=True, hide_index=True)
-        else:
-            st.info("Não foram devolvidos membros. Confirma a política de leitura RLS desta organização.")
-
+    if current_role in {"owner", "admin"}:
         st.markdown("#### Adicionar membro")
         st.caption(
-            "Por segurança, introduz o UUID do utilizador já registado no Supabase. "
-            "Não uses o e-mail nem a palavra-passe neste campo. O utilizador tem de ter conta."
+            "Introduz o e-mail com que a pessoa se registou. O e-mail é usado apenas "
+            "para localizar a conta e não é apresentado na lista de membros."
         )
         allowed_add_roles = ["analyst", "viewer"] if current_role == "admin" else [
             "admin", "analyst", "viewer"
         ]
         with st.form(f"add_member_form_{selected_org}"):
-            target_user_add = st.text_input(
-                "UUID do utilizador",
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-                key=f"add_member_user_{selected_org}",
+            target_email_add = st.text_input(
+                "E-mail da conta já registada",
+                placeholder="pessoa@exemplo.com",
+                key=f"add_member_email_{selected_org}",
             ).strip()
             target_role_add = st.selectbox(
                 "Função inicial",
                 allowed_add_roles,
-                format_func=lambda value: {
-                    "admin": "Administrador",
-                    "analyst": "Analista",
-                    "viewer": "Visualizador",
-                }.get(value, value),
+                format_func=lambda value: ROLE_LABELS.get(value, value),
                 key=f"add_member_role_{selected_org}",
             )
             add_member_submit = st.form_submit_button("Adicionar membro", type="primary")
         if add_member_submit:
-            import uuid
             try:
-                normalized_user_id = str(uuid.UUID(target_user_add))
-                if normalized_user_id == str(user.get("id", "")):
-                    st.warning("A tua conta já está autenticada nesta sessão.")
+                if not target_email_add or "@" not in target_email_add:
+                    st.error("Introduz um endereço de e-mail válido.")
                 else:
                     client.rpc(
-                        "manage_org_member_add",
+                        "manage_org_member_add_by_email",
                         {
                             "target_org": str(selected_org),
-                            "target_user": normalized_user_id,
+                            "target_email": target_email_add,
                             "target_role": target_role_add,
                         },
                     ).execute()
                     st.success("Membro adicionado com sucesso.")
                     st.rerun()
-            except ValueError:
-                st.error("O UUID introduzido não é válido.")
             except Exception as exc:
-                st.error("Não foi possível adicionar o membro. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                st.error(
+                    "Não foi possível adicionar o membro. Confirma se a conta já está "
+                    "registada e se tens permissão para atribuir essa função."
+                )
                 st.caption(str(exc))
 
         st.markdown("#### Alterar função ou remover membro")
@@ -493,7 +495,8 @@ with st.expander("👥 Gestão de membros", expanded=False):
             st.info("Não existem membros que a tua função permita gerir.")
         else:
             member_labels = {
-                f"{row['user_id']} · {row['role']}": row for row in manageable_members
+                f"{row.get('display_name') or 'Membro sem nome'} · {ROLE_LABELS.get(str(row.get('role')), 'Membro')}": row
+                for row in manageable_members
             }
             selected_member_label = st.selectbox(
                 "Membro",
@@ -512,12 +515,7 @@ with st.expander("👥 Gestão de membros", expanded=False):
                     update_roles,
                     index=update_roles.index(selected_member_row["role"])
                     if selected_member_row["role"] in update_roles else 0,
-                    format_func=lambda value: {
-                        "owner": "Proprietário",
-                        "admin": "Administrador",
-                        "analyst": "Analista",
-                        "viewer": "Visualizador",
-                    }.get(value, value),
+                    format_func=lambda value: ROLE_LABELS.get(value, value),
                     key=f"update_member_role_{selected_org}_{selected_member_row['user_id']}",
                 )
                 update_member_submit = st.form_submit_button("Guardar função")
@@ -534,7 +532,7 @@ with st.expander("👥 Gestão de membros", expanded=False):
                     st.success("Função atualizada.")
                     st.rerun()
                 except Exception as exc:
-                    st.error("Não foi possível atualizar a função. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                    st.error("Não foi possível atualizar a função.")
                     st.caption(str(exc))
 
             confirm_remove = st.checkbox(
@@ -557,13 +555,8 @@ with st.expander("👥 Gestão de membros", expanded=False):
                     st.success("Membro removido.")
                     st.rerun()
                 except Exception as exc:
-                    st.error("Não foi possível remover o membro. A base de dados pode ter recusado a operação pelas regras de segurança.")
+                    st.error("Não foi possível remover o membro.")
                     st.caption(str(exc))
-
-        st.caption(
-            "As regras definitivas são aplicadas pelo Supabase. A interface não substitui as verificações "
-            "de autorização, a proteção do último proprietário nem as políticas RLS."
-        )
 
 with st.sidebar:
     st.header("Dados da empresa")
