@@ -2,54 +2,62 @@
 
 **Transformamos dados publicitários em decisões mais claras.**
 
-IPBOY Ad Intelligence é um MVP de análise de campanhas publicitárias, desenvolvido em Python e Streamlit. Esta primeira versão utiliza dados fictícios ou ficheiros CSV/Excel fornecidos pelo utilizador.
+MVP em Python + Streamlit para analisar campanhas publicitárias. Inclui dashboard, importação CSV/Excel, métricas, alertas explicáveis, exportação e analista com modo local. O código inclui a integração inicial com Supabase para contas e espaços empresariais, mas esta só fica ativa depois de configurar e testar a infraestrutura.
 
-## Funcionalidades do MVP 0.1
+## Funcionalidades
 
-- Dashboard de investimento, impressões, cliques e conversões.
-- Cálculo agregado de CPC, CTR, CPA e ROAS.
-- Filtros por campanha e período.
-- Gráficos de investimento e receita ao longo do tempo.
-- Alertas explicáveis para investigar variações de desempenho.
-- Exportação do resumo por campanha para CSV.
-- Validação das colunas e dos valores importados.
+- CPC, CTR, CPA e ROAS calculados a partir dos totais.
+- Filtros por campanha e período, gráficos e exportação CSV.
+- Importação e validação de CSV/XLSX.
+- Analista local baseado em regras; integração opcional com OpenAI API.
+- Autenticação Supabase e dados com escopo por organização, após configuração.
+- RLS no PostgreSQL para isolar organizações e limitar operações por função.
 
-## Executar
+## Executar localmente
 
-Requer Python 3.10 ou superior.
+Python 3.10+:
 
 ```bash
 pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
-## Formato dos dados
-
-CSV ou Excel com as colunas:
+## Formato dos ficheiros
 
 `date, campaign, spend, impressions, clicks, conversions, revenue`
 
-- `date`: data da observação.
-- `campaign`: nome da campanha.
-- `spend`: investimento em Kz.
-- `impressions`: impressões.
-- `clicks`: cliques.
-- `conversions`: conversões atribuídas.
-- `revenue`: receita atribuída, em Kz.
+- `date`: data; `campaign`: nome; `spend`: investimento em Kz se a origem estiver em Kz.
+- `impressions`, `clicks`: contagens; `conversions`: conversões atribuídas; `revenue`: receita atribuída.
 
-Os nomes de algumas colunas comuns em português e inglês são normalizados automaticamente. Os dados de exemplo em `data/demo_campaigns.csv` são totalmente fictícios.
+## Ativar autenticação e espaços empresariais
 
-## Definições
+1. Cria um projeto no Supabase.
+2. Abre o SQL Editor e executa o conteúdo de `supabase/schema.sql`.
+3. Em Authentication, configura o método Email conforme a política escolhida (a confirmação de e-mail pode estar ativa).
+4. Na aplicação Streamlit, abre Settings → Secrets e adiciona:
 
-- **CPC** = investimento ÷ cliques.
-- **CTR** = cliques ÷ impressões × 100.
-- **CPA** = investimento ÷ conversões.
-- **ROAS** = receita atribuída ÷ investimento.
+```toml
+SUPABASE_URL = "https://TEU-PROJETO.supabase.co"
+SUPABASE_ANON_KEY = "A-TUA-CHAVE-PUBLICA-ANON"
+```
 
-ROAS não é lucro. Os resultados dependem da qualidade e da atribuição dos dados fornecidos. Quando o denominador é zero, a métrica fica indisponível.
+5. Reinicia a aplicação e testa com duas contas e duas organizações distintas. Confirma que uma conta não consegue ler os dados da outra.
 
-## Estado e limitações
+Usa apenas a chave pública anon/publishable. **Nunca coloques a service_role key no Streamlit, no navegador ou no GitHub.**
 
-Esta versão é apenas um protótipo analítico. Não se liga automaticamente às contas de anúncios, não contém autenticação multiempresa e não altera campanhas. Não introduza dados confidenciais de clientes nesta demonstração.
+## Ativar análise externa por IA (opcional)
 
-As próximas etapas planeadas são testes automatizados, revisão das regras de análise, autenticação e separação segura dos dados por empresa, seguida de integrações oficiais com APIs publicitárias.
+Adiciona em Streamlit Settings → Secrets:
+
+```toml
+OPENAI_API_KEY = "A-TUA-CHAVE"
+```
+
+A análise externa só é usada quando o utilizador marca a caixa de consentimento e carrega em Gerar análise. São enviados totais agregados por campanha; não são enviados identificadores de utilizador nem linhas brutas. Não incluas dados pessoais ou informação confidencial desnecessária. Sem a chave ou sem consentimento, a análise local funciona sem chamada externa.
+
+## Segurança e estado
+
+- Sem Supabase configurado, a aplicação mantém-se em modo de demonstração e os uploads ficam apenas na sessão.
+- O código de autenticação e as políticas RLS estão preparados, mas ainda têm de ser ativados e testados num projeto Supabase antes de introduzir dados reais.
+- Não é um sistema de gestão de anúncios: não publica nem altera campanhas automaticamente.
+- ROAS não equivale a lucro; as conclusões dependem da qualidade e da atribuição dos dados.
