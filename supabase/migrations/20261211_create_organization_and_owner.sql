@@ -11,7 +11,7 @@ as $$
 declare
   caller_id uuid := auth.uid();
   normalized_name text := trim(organization_name);
-  organization_id uuid;
+  v_organization_id uuid;
 begin
   if caller_id is null then
     raise exception 'Authentication required' using errcode = '28000';
@@ -24,7 +24,7 @@ begin
   -- Reuse an organization already created by this caller, including an orphan
   -- whose membership insert failed. Never recover another user's organization.
   select o.id
-    into organization_id
+    into v_organization_id
     from public.organizations o
    where o.created_by = caller_id
      and lower(o.name) = lower(normalized_name)
@@ -32,17 +32,17 @@ begin
    limit 1
    for update;
 
-  if organization_id is null then
+  if v_organization_id is null then
     insert into public.organizations (name, created_by)
     values (normalized_name, caller_id)
-    returning id into organization_id;
+    returning id into v_organization_id;
   end if;
 
   insert into public.organization_members (organization_id, user_id, role)
-  values (organization_id, caller_id, 'owner')
+  values (v_organization_id, caller_id, 'owner')
   on conflict (organization_id, user_id) do nothing;
 
-  return organization_id;
+  return v_organization_id;
 end;
 $$;
 
