@@ -115,11 +115,7 @@ def create_organization(client: Client, user_id: str, name: str) -> str:
 
 def save_campaign_rows(client: Client, organization_id: str, user_id: str,
                        data: pd.DataFrame, source_filename: str) -> int:
-    """Insert one validated import atomically through a single database RPC.
-
-    Duplicate imports are deliberately not silently deduplicated: the current data
-    model does not define whether repeated campaign/date rows are valid split rows.
-    """
+    """Atomically import rows; an identical org/filename/payload is a no-op."""
     session = client.auth.get_session()
     if not session or not session.user or str(session.user.id) != str(user_id):
         raise RuntimeError("A sessão expirou ou não corresponde ao utilizador autenticado.")
@@ -142,7 +138,7 @@ def save_campaign_rows(client: Client, organization_id: str, user_id: str,
 
     try:
         result = client.rpc(
-            "import_campaign_metrics_atomic",
+            "import_campaign_metrics_idempotent",
             {
                 "target_org": str(organization_id),
                 "target_source_filename": str(source_filename)[:240],
@@ -152,7 +148,7 @@ def save_campaign_rows(client: Client, organization_id: str, user_id: str,
     except Exception as exc:
         raise RuntimeError(
             "A importação foi rejeitada. Nenhuma linha deve ser considerada guardada; "
-            "confirma a migração import_campaign_metrics_atomic e as permissões da organização. "
+            "confirma a migração import_campaign_metrics_idempotent e as permissões da organização. "
             f"Detalhe: {exc}"
         ) from exc
 
