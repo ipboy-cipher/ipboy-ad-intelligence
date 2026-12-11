@@ -21,7 +21,8 @@ def test_payload_contains_aggregates_period_and_no_raw_rows():
     assert payload["period"]["end"] == "2026-01-03"
     assert len(payload["campaigns"]) == 2
     assert "rows" not in payload
-    assert payload["campaigns"][0]["spend"] in (100.0, 220.0)
+    assert payload["campaigns"][0]["campaign"] == "Campanha A"
+    assert payload["campaigns"][0]["spend"] == 220.0
 
 
 def test_local_mode_does_not_call_external_provider():
