@@ -55,15 +55,63 @@ def get_organizations(client: Client) -> list[dict]:
 
 
 def create_organization(client: Client, user_id: str, name: str) -> None:
-    if not name:
-        raise ValueError("Indica o nome da empresa.")
-    created = client.table("organizations").insert({"name": name, "created_by": user_id}).execute()
+    """Create an organization and register its authenticated creator as owner."""
+    normalized_name = name.strip()
+
+    if not 2 <= len(normalized_name) <= 120:
+        raise ValueError("O nome da empresa deve ter entre 2 e 120 caracteres.")
+
+    # Use the authenticated Supabase session, never a user ID supplied by the UI alone.
+    try:
+        session = client.auth.get_session()
+    except Exception as exc:
+        raise RuntimeError(
+            "Não foi possível validar a sessão do Supabase. Inicia sessão novamente."
+        ) from exc
+
+    if not session or not session.user:
+        raise RuntimeError(
+            "A sessão expirou ou não está autenticada. Inicia sessão novamente."
+        )
+
+    authenticated_user_id = str(session.user.id)
+    if authenticated_user_id != str(user_id):
+        raise RuntimeError(
+            "O utilizador da sessão não corresponde à conta autenticada. "
+            "Termina a sessão e entra novamente."
+        )
+
+    # Create the organization under the authenticated user's identity.
+    created = (
+        client.table("organizations")
+        .insert({
+            "name": normalized_name,
+            "created_by": authenticated_user_id,
+        })
+        .execute()
+    )
     if not created.data:
-        raise RuntimeError("A base de dados não confirmou a criação do espaço.")
+        raise RuntimeError(
+            "A base de dados não confirmou a criação da organização."
+        )
+
     org_id = created.data[0]["id"]
-    client.table("organization_members").insert(
-        {"organization_id": org_id, "user_id": user_id, "role": "owner"}
-    ).execute()
+
+    # Register the creator as owner. Preserve the database error for diagnosis;
+    # do not disable RLS or retry with elevated credentials.
+    try:
+        client.table("organization_members").insert({
+            "organization_id": org_id,
+            "user_id": authenticated_user_id,
+            "role": "owner",
+        }).execute()
+    except Exception as exc:
+        raise RuntimeError(
+            "A organização foi criada, mas não foi possível registar "
+            f"o proprietário (ID: {org_id}). Verifica a política RLS "
+            "de organization_members. "
+            f"Detalhe: {exc}"
+        ) from exc
 
 
 def save_campaign_rows(client: Client, organization_id: str, user_id: str,
