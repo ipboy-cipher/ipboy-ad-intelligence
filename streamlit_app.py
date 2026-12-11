@@ -557,7 +557,10 @@ with st.sidebar:
                     st.error(error)
             else:
                 inserted_count = save_campaign_rows(client, selected_org, user["id"], parsed, uploaded.name)
-                st.success(f"{inserted_count} linhas guardadas de forma atómica.")
+                if inserted_count == 0:
+                    st.info("Este ficheiro já foi importado com os mesmos dados. Não foram adicionadas linhas duplicadas.")
+                else:
+                    st.success(f"{inserted_count} linhas guardadas de forma atómica.")
                 st.rerun()
         except Exception as exc:
             st.error(f"Não foi possível guardar os dados: {exc}")
