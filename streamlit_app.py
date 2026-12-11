@@ -21,6 +21,7 @@ from src.auth import (
     load_campaign_rows,
 )
 from src.metrics import summarize_metrics
+from src.goals import METRIC_LABELS, evaluate_goal
 from src.reports import campaign_evolution, compare_periods, executive_report_html
 from src.validation import normalize_columns, load_uploaded, validate_data
 
@@ -122,8 +123,8 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
     c8.metric("ROAS", "—" if pd.isna(metrics["ROAS"]) else f'{metrics["ROAS"]:.2f}x')
     st.caption("CPC = investimento ÷ cliques · CTR = cliques ÷ impressões · CPA = investimento ÷ conversões · ROAS = receita atribuída ÷ investimento.")
 
-    tab_overview, tab_campaigns, tab_analyst, tab_export, tab_advanced = st.tabs(
-        ["Visão geral", "Campanhas", "Analista IA", "Relatórios", "Relatórios avançados"]
+    tab_overview, tab_campaigns, tab_analyst, tab_export, tab_advanced, tab_goals = st.tabs(
+        ["Visão geral", "Campanhas", "Analista IA", "Relatórios", "Relatórios avançados", "Metas"]
     )
     with tab_overview:
         left, right = st.columns(2)
@@ -216,6 +217,53 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
             st.subheader("Relatório executivo")
             st.caption("Descarrega o HTML e abre-o no navegador. Para obter PDF, usa Imprimir e Guardar como PDF.")
             st.download_button("Descarregar relatório executivo HTML", report_html.encode("utf-8"), file_name="ipboy_relatorio_executivo.html", mime="text/html")
+
+    with tab_goals:
+        st.subheader("Metas por campanha")
+        st.caption("Define objetivos mensuráveis e acompanha o resultado no intervalo selecionado. As metas empresariais são guardadas no Supabase.")
+        if demo_mode or not organization_id or client is None:
+            st.info("A gestão persistente de metas está disponível no espaço empresarial autenticado. A demonstração não guarda metas.")
+        else:
+            goal_campaign = st.selectbox("Campanha", sorted(filtered["campaign"].unique().tolist()), key="goal_campaign")
+            goal_metric = st.selectbox("Indicador da meta", list(METRIC_LABELS), format_func=lambda value: METRIC_LABELS[value], key="goal_metric")
+            goal_target = st.number_input("Valor-alvo", min_value=0.0001, value=1.0, step=1.0, key="goal_target")
+            goal_start = st.date_input("Início da meta", value=start, key="goal_start")
+            goal_end = st.date_input("Fim da meta", value=end, key="goal_end")
+            if goal_end < goal_start:
+                st.error("A data final deve ser igual ou posterior à data inicial.")
+            elif st.button("Guardar meta", type="primary", key="save_campaign_goal"):
+                try:
+                    client.table("campaign_goals").upsert({
+                        "organization_id": str(organization_id),
+                        "created_by": str(client.auth.get_user().user.id),
+                        "campaign": goal_campaign,
+                        "metric": goal_metric,
+                        "target_value": float(goal_target),
+                        "start_date": goal_start.isoformat(),
+                        "end_date": goal_end.isoformat(),
+                        "updated_at": pd.Timestamp.now(tz="UTC").isoformat(),
+                    }, on_conflict="organization_id,campaign,metric,start_date,end_date").execute()
+                    st.success("Meta guardada.")
+                    st.rerun()
+                except Exception:
+                    st.error("Não foi possível guardar a meta. Confirma se a migração da Fase 7 foi aplicada e se tens permissões de owner, admin ou analyst.")
+            try:
+                response = client.table("campaign_goals").select("id,campaign,metric,target_value,start_date,end_date,created_at").eq("organization_id", str(organization_id)).order("start_date", desc=True).execute()
+                goal_rows = response.data or []
+                active_goals = [g for g in goal_rows if g["campaign"] in set(filtered["campaign"]) and g["start_date"] <= end.isoformat() and g["end_date"] >= start.isoformat()]
+                if not active_goals:
+                    st.info("Ainda não existem metas que coincidam com as campanhas e o período selecionados.")
+                else:
+                    progress_rows = []
+                    for goal in active_goals:
+                        goal_data = data[(data["campaign"] == goal["campaign"]) & data["date"].dt.date.between(pd.Timestamp(goal["start_date"]).date(), pd.Timestamp(goal["end_date"]).date())]
+                        m = summarize_metrics(goal_data) if not goal_data.empty else {"spend":0,"conversions":0,"revenue":0,"ROAS":float("nan"),"CTR":float("nan")}
+                        metric_actual = {"spend_max":m["spend"],"conversions_min":m["conversions"],"revenue_min":m["revenue"],"roas_min":m["ROAS"],"ctr_min":m["CTR"]}[goal["metric"]]
+                        evaluation = evaluate_goal(goal["metric"], 0 if pd.isna(metric_actual) else metric_actual, float(goal["target_value"]))
+                        progress_rows.append({"Campanha":goal["campaign"],"Indicador":evaluation["metric_label"],"Atual":evaluation["actual"],"Meta":evaluation["target"],"Progresso (%)":evaluation["progress_pct"],"Estado":evaluation["status"],"Início":goal["start_date"],"Fim":goal["end_date"]})
+                    st.dataframe(pd.DataFrame(progress_rows), use_container_width=True, hide_index=True)
+            except Exception:
+                st.error("Não foi possível carregar as metas. Confirma se a migração da Fase 7 já foi aplicada no Supabase.")
 
 supabase_ready = configured_supabase()
 if not supabase_ready:
