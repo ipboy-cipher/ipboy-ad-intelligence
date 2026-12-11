@@ -50,7 +50,7 @@ def sign_out(client: Client) -> None:
 
 
 def get_organizations(client: Client) -> list[dict]:
-    result = client.table("organizations").select("id,name,created_at").order("created_at").execute()
+    result = client.table("organizations").select("id,name,created_at,created_by").order("created_at").execute()
     return result.data or []
 
 
