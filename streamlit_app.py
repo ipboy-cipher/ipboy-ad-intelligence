@@ -21,6 +21,7 @@ from src.auth import (
     load_campaign_rows,
 )
 from src.metrics import summarize_metrics
+from src.reports import campaign_evolution, compare_periods, executive_report_html
 from src.validation import normalize_columns, load_uploaded, validate_data
 
 ROOT = Path(__file__).resolve().parent
@@ -121,8 +122,8 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
     c8.metric("ROAS", "—" if pd.isna(metrics["ROAS"]) else f'{metrics["ROAS"]:.2f}x')
     st.caption("CPC = investimento ÷ cliques · CTR = cliques ÷ impressões · CPA = investimento ÷ conversões · ROAS = receita atribuída ÷ investimento.")
 
-    tab_overview, tab_campaigns, tab_analyst, tab_export = st.tabs(
-        ["Visão geral", "Campanhas", "Analista IA", "Relatórios"]
+    tab_overview, tab_campaigns, tab_analyst, tab_export, tab_advanced = st.tabs(
+        ["Visão geral", "Campanhas", "Analista IA", "Relatórios", "Relatórios avançados"]
     )
     with tab_overview:
         left, right = st.columns(2)
@@ -181,6 +182,40 @@ def render_dashboard(data: pd.DataFrame, demo_mode: bool, organization_id: str |
         st.download_button("Descarregar relatório CSV", grouped.to_csv(index=False).encode("utf-8-sig"),
                            file_name="ipboy_ad_intelligence_report.csv", mime="text/csv")
         st.caption("ROAS não equivale a lucro. Os resultados dependem da qualidade e atribuição dos dados de origem.")
+
+    with tab_advanced:
+        st.subheader("Comparação entre períodos")
+        data_start, data_end = filtered["date"].min().date(), filtered["date"].max().date()
+        compare_start = st.date_input("Início do período a analisar", value=data_start, min_value=data_start, max_value=data_end, key="advanced_compare_start")
+        compare_end = st.date_input("Fim do período a analisar", value=data_end, min_value=data_start, max_value=data_end, key="advanced_compare_end")
+        if compare_end < compare_start:
+            st.error("A data final deve ser igual ou posterior à data inicial.")
+        else:
+            comparison = compare_periods(filtered, compare_start, compare_end)
+            st.caption(f"Período anterior equivalente: {comparison['previous_start'].date()} a {comparison['previous_end'].date()}")
+            display_comparison = comparison["table"].copy()
+            display_comparison["Variação (%)"] = display_comparison["Variação (%)"].map(lambda value: "—" if pd.isna(value) else f"{value:+.1f}%")
+            st.dataframe(display_comparison, use_container_width=True, hide_index=True)
+            st.download_button("Descarregar comparação CSV", comparison["table"].to_csv(index=False).encode("utf-8-sig"), file_name="ipboy_comparacao_periodos.csv", mime="text/csv")
+            evolution = campaign_evolution(filtered, compare_start, compare_end)
+            st.subheader("Evolução diária das campanhas")
+            if evolution.empty:
+                st.info("Não existem dados no período escolhido.")
+            else:
+                campaign_names = sorted(evolution["campaign"].unique().tolist())
+                campaign_pick = st.multiselect("Campanhas para visualizar", campaign_names, default=campaign_names, key="advanced_campaigns")
+                evolution_view = evolution[evolution["campaign"].isin(campaign_pick)]
+                if not evolution_view.empty:
+                    chart_metric = st.selectbox("Indicador de evolução", ["spend","revenue","clicks","conversions","CTR","CPC","CPA","ROAS"], format_func=lambda value: {"spend":"Investimento (Kz)","revenue":"Receita (Kz)","clicks":"Cliques","conversions":"Conversões","CTR":"CTR (%)","CPC":"CPC (Kz)","CPA":"CPA (Kz)","ROAS":"ROAS"}[value], key="advanced_evolution_metric")
+                    chart = px.line(evolution_view, x="date", y=chart_metric, color="campaign", markers=True)
+                    chart.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#dceaff", xaxis_title="Data", yaxis_title=chart_metric, margin=dict(l=5,r=5,t=20,b=5))
+                    st.plotly_chart(chart, use_container_width=True)
+                    st.dataframe(evolution_view, use_container_width=True, hide_index=True)
+                st.download_button("Descarregar evolução CSV", evolution.to_csv(index=False).encode("utf-8-sig"), file_name="ipboy_evolucao_campanhas.csv", mime="text/csv")
+            report_html = executive_report_html(filtered, "Demonstração" if not organization_id else str(organization_id), compare_start, compare_end)
+            st.subheader("Relatório executivo")
+            st.caption("Descarrega o HTML e abre-o no navegador. Para obter PDF, usa Imprimir e Guardar como PDF.")
+            st.download_button("Descarregar relatório executivo HTML", report_html.encode("utf-8"), file_name="ipboy_relatorio_executivo.html", mime="text/html")
 
 supabase_ready = configured_supabase()
 if not supabase_ready:
