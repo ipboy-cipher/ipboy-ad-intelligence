@@ -53,10 +53,8 @@ def sign_up(client: Client, email: str, password: str, first_name: str, last_nam
 
 
 def sign_out(client: Client) -> None:
-    try:
-        client.auth.sign_out()
-    except Exception:
-        pass
+    """Terminate the remote Supabase session; callers decide how to handle errors."""
+    client.auth.sign_out()
 
 
 def get_organizations(client: Client) -> list[dict]:
