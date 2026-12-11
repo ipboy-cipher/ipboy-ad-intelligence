@@ -35,6 +35,9 @@ class FakeQuery:
         if self.offset_range:
             start, end = self.offset_range
             rows = rows[start:end + 1]
+        if self.selected:
+            columns = [column.strip() for column in self.selected.split(",")]
+            rows = [{column: row[column] for column in columns if column in row} for row in rows]
         return SimpleNamespace(data=rows)
 
 
