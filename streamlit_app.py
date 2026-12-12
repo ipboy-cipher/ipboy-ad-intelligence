@@ -67,7 +67,7 @@ st.markdown(
         .hero { padding: 1.1rem; border-radius: 14px; }
         .hero p { font-size: .95rem; }
         div[data-testid="stMetric"] { padding: 10px; }
-      } font-family: 'DM Sans', sans-serif; }
+      }
       [data-testid="stSidebar"] { background: #0a1728; border-right: 1px solid #18314c; }
       .block-container { padding-top: 1.3rem; padding-bottom: 2.5rem; max-width: 1500px; }
       .brand { display:flex; gap:12px; align-items:center; margin-bottom:1.1rem; }
