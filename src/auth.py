@@ -45,10 +45,20 @@ def sign_up(client: Client, email: str, password: str, first_name: str, last_nam
         raise ValueError("Preenche o primeiro nome e o último nome.")
     if len(first_name) > 80 or len(last_name) > 80:
         raise ValueError("Cada parte do nome deve ter no máximo 80 caracteres.")
+    options = {"data": {"first_name": first_name, "last_name": last_name}}
+    # Supabase only accepts this destination when it is listed in Auth → URL Configuration.
+    # Leave it unset for local development unless the developer explicitly configures it.
+    try:
+        email_redirect_to = str(st.secrets.get("SUPABASE_EMAIL_REDIRECT_URL", "") or "").strip()
+    except Exception:
+        email_redirect_to = ""
+    if email_redirect_to:
+        options["email_redirect_to"] = email_redirect_to
+
     return client.auth.sign_up({
         "email": email.strip(),
         "password": password,
-        "options": {"data": {"first_name": first_name, "last_name": last_name}},
+        "options": options,
     })
 
 
