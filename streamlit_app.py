@@ -394,7 +394,7 @@ if not st.session_state.get("supabase_user"):
                 if getattr(result, "session", None):
                     st.success("Conta criada. Já podes entrar.")
                 else:
-                    st.success("Se a confirmação de e-mail estiver ativa, confirma a mensagem recebida antes de entrar.")
+                    st.success("Conta criada. Se a confirmação de e-mail estiver ativa, abre o link enviado para a tua caixa de entrada (verifica também o spam) e depois regressa aqui para iniciar sessão.")
             except Exception as exc:
                 st.error(f"Não foi possível criar a conta: {exc}")
     st.stop()
