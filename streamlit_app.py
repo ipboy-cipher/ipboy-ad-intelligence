@@ -40,6 +40,34 @@ st.markdown(
     <style>
       @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
       .stApp { background: #07101d; color: #e8f1ff; font-family: 'DM Sans', sans-serif; }
+      /* Explicit control colors keep the dark visual system readable under light browser themes. */
+      .stApp, .stApp [data-testid="stAppViewContainer"] { color: #e8f1ff; }
+      .stApp label, .stApp [data-testid="stWidgetLabel"], .stApp [data-testid="stMarkdownContainer"] p,
+      .stApp [data-testid="stCaptionContainer"], .stApp .stRadio label, .stApp .stCheckbox label {
+        color: #d7e6f8;
+      }
+      .stApp input, .stApp textarea, .stApp [data-baseweb="select"] > div,
+      .stApp [data-baseweb="input"] > div {
+        background-color: #102238 !important;
+        color: #f3f8ff !important;
+        border-color: #42617f !important;
+      }
+      .stApp input::placeholder, .stApp textarea::placeholder { color: #a9bfd7 !important; opacity: 1; }
+      .stApp input:focus, .stApp textarea:focus, .stApp [data-baseweb="select"] > div:focus-within {
+        border-color: #58c7ff !important;
+        box-shadow: 0 0 0 1px #58c7ff !important;
+      }
+      .stApp [data-testid="stForm"] { border-color: #294661; }
+      .stApp button { min-height: 2.6rem; }
+      @media (max-width: 640px) {
+        .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; }
+        .brand { gap: 9px; flex-wrap: wrap; }
+        .brand-title { font-size: 1rem; }
+        .brand-mark { width: 38px; height: 38px; }
+        .hero { padding: 1.1rem; border-radius: 14px; }
+        .hero p { font-size: .95rem; }
+        div[data-testid="stMetric"] { padding: 10px; }
+      }
       [data-testid="stSidebar"] { background: #0a1728; border-right: 1px solid #18314c; }
       .block-container { padding-top: 1.3rem; padding-bottom: 2.5rem; max-width: 1500px; }
       .brand { display:flex; gap:12px; align-items:center; margin-bottom:1.1rem; }
