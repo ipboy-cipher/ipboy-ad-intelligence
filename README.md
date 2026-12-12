@@ -33,15 +33,19 @@ streamlit run streamlit_app.py
 
 1. Cria um projeto no Supabase.
 2. Abre o SQL Editor e executa o conteúdo de `supabase/schema.sql`.
-3. Em Authentication, configura o método Email conforme a política escolhida (a confirmação de e-mail pode estar ativa).
-4. Na aplicação Streamlit, abre Settings → Secrets e adiciona:
+3. Em **Authentication → URL Configuration**, define o **Site URL** como o endereço publicado da aplicação: `https://ipboy-ad-intelligence-ivxu8pubw5qbuf4yaaqtck.streamlit.app`. Em **Redirect URLs**, adiciona esse endereço e, para desenvolvimento local, `http://localhost:8501/**`. Os redirecionamentos têm de estar na lista permitida do Supabase.
+4. Em **Authentication → Providers → Email**, confirma que o registo por e-mail está ativo e decide se vais exigir confirmação de e-mail.
+5. Na aplicação Streamlit, abre Settings → Secrets e adiciona:
 
 ```toml
 SUPABASE_URL = "https://TEU-PROJETO.supabase.co"
 SUPABASE_ANON_KEY = "A-TUA-CHAVE-PUBLICA-ANON"
+SUPABASE_EMAIL_REDIRECT_URL = "https://ipboy-ad-intelligence-ivxu8pubw5qbuf4yaaqtck.streamlit.app"
 ```
 
-5. Reinicia a aplicação e testa com duas contas e duas organizações distintas. Confirma que uma conta não consegue ler os dados da outra.
+`SUPABASE_EMAIL_REDIRECT_URL` é opcional. Se definires, o endereço tem de constar da lista **Redirect URLs**. Depois, cria uma conta com um e-mail de teste, abre a confirmação e regressa à aplicação para iniciar sessão. Se o e-mail não chegar, verifica spam e os registos de autenticação do Supabase.
+
+6. Reinicia a aplicação e testa com duas contas e duas organizações distintas. Confirma que uma conta não consegue ler os dados da outra.
 
 Usa apenas a chave pública anon/publishable. **Nunca coloques a service_role key no Streamlit, no navegador ou no GitHub.**
 
