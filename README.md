@@ -9,7 +9,7 @@ MVP em Python + Streamlit para analisar campanhas publicitárias. Inclui dashboa
 - CPC, CTR, CPA e ROAS calculados a partir dos totais.
 - Filtros por campanha e período, gráficos e exportação CSV.
 - Importação e validação de CSV/XLSX.
-- Analista local baseado em regras; integração opcional com OpenAI API.
+- Analista local baseado em regras; integração opcional com Gemini (preferencial) ou OpenAI API.
 - Autenticação Supabase e dados com escopo por organização, após configuração.
 - RLS no PostgreSQL para isolar organizações e limitar operações por função.
 
@@ -51,13 +51,20 @@ Usa apenas a chave pública anon/publishable. **Nunca coloques a service_role ke
 
 ## Ativar análise externa por IA (opcional)
 
-Adiciona em Streamlit Settings → Secrets:
+Gemini é o fornecedor preferencial quando existe `GEMINI_API_KEY`; se não estiver configurada, a aplicação pode usar OpenAI com `OPENAI_API_KEY`. Em Streamlit Settings → Secrets, adiciona apenas o fornecedor que pretendes utilizar:
 
 ```toml
-OPENAI_API_KEY = "A-TUA-CHAVE"
+GEMINI_API_KEY = "A-TUA-CHAVE-GEMINI-NOVA"
+GEMINI_MODEL = "gemini-2.5-flash"
 ```
 
-A análise externa só é usada quando o utilizador marca a caixa de consentimento e carrega em Gerar análise. São enviados totais agregados por campanha; não são enviados identificadores de utilizador nem linhas brutas. Não incluas dados pessoais ou informação confidencial desnecessária. Sem a chave ou sem consentimento, a análise local funciona sem chamada externa.
+Ou, como alternativa:
+
+```toml
+OPENAI_API_KEY = "A-TUA-CHAVE-OPENAI"
+```
+
+A análise externa só é usada quando o utilizador marca a caixa de consentimento e carrega em Gerar análise. São enviados totais agregados por campanha; não são enviados identificadores de utilizador nem linhas brutas. Não incluas dados pessoais ou informação confidencial desnecessária. Sem chave ou sem consentimento, a análise local funciona sem chamada externa. Se o fornecedor falhar, a aplicação regressa à análise local baseada em regras.
 
 ## Segurança e estado
 
