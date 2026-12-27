@@ -31,7 +31,7 @@ def compare_periods(data,start_date,end_date):
     now,old=_metrics(current),_metrics(previous); rows=[]
     for key,label in LABELS.items():
         a,b=old[key],now[key]
-        change=None if pd.isna(a) or pd.isna(b) or (a==0 and b!=0) else (0.0 if a==0 else (b-a)/abs(a)*100)
+        change=None if pd.isna(a) or pd.isna(b) or a==0 else (b-a)/abs(a)*100
         rows.append({"Indicador":label,"Período anterior":a,"Período selecionado":b,"Variação (%)":change})
     return {"start":start,"end":end,"previous_start":prev_start,"previous_end":prev_end,"current_rows":len(current),"previous_rows":len(previous),"current_metrics":now,"previous_metrics":old,"table":pd.DataFrame(rows)}
 
