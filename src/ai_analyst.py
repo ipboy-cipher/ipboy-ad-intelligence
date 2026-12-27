@@ -67,7 +67,7 @@ def _local_analysis(data: pd.DataFrame) -> str:
             )
     lines.extend([
         "",
-        "### Próximas experiências",
+        "### Experiências sugeridas",
         "- Testa uma variável de cada vez (criativo, texto ou público) para interpretar o resultado.",
         "- Define antecipadamente a métrica principal e um período de avaliação comparável.",
         "- Antes de alterar orçamento, valida tracking, margem, qualidade das conversões e custos adicionais.",
